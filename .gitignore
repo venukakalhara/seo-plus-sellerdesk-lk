@@ -155,3 +155,8 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Supabase local state and private database backups
+supabase/.temp/
+supabase/.branches/
+backups/

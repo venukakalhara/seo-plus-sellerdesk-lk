@@ -1,0 +1,9 @@
+project_id = "seo-plus-sellerdesk-lk"
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/auth/password", "http://127.0.0.1:5173/auth/password"]
+enable_signup = false
+
+[functions.invite-seller]
+verify_jwt = false
