@@ -354,3 +354,218 @@ test('inventory respects expiry/suspension and preserves read access when expire
  await assert.rejects(as(sellerA,'select public.inventory_summary()'),/access unavailable/);
  await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
 });
+const supplierId=randomUUID();let purchaseId,purchaseLine,returnOrder;
+const adj=(mode,quantity,expected=0,cost=100,request=randomUUID(),user=sellerA)=>as(user,"select public.adjust_stock_v2($1,$2,$3,$4,$5,'Verified stock count',$6) as data",[stockItem,mode,quantity,expected,cost,request]);
+const details=async(sku='SKU-1',request=randomUUID(),user=sellerA,version=null)=>as(user,"select public.save_item_details($1,$2,$3,'123456','General',100,$4)",[stockItem,version??(await one('select version from public.catalog_items where id=$1',[stockItem])).version,sku,request]);
+const purchase=(qty=10,cost=200,request=randomUUID(),user=sellerA)=>as(user,"select public.create_purchase($1,'PO-001',$2::jsonb,$3) as id",[supplierId,JSON.stringify([{item_id:stockItem,quantity:qty,unit_cost_cents:cost}]),request]);
+const receive=(qty,request=randomUUID(),user=sellerA)=>as(user,"select public.receive_purchase($1,$2::jsonb,'DELIVERY-1',$3)",[purchaseId,JSON.stringify([{line_id:purchaseLine,quantity:qty}]),request]);
+const returned=(qty,restock=true,request=randomUUID(),user=sellerA)=>as(user,"select public.record_stock_return($1,$2,$3,$4,'Customer returned goods',$5)",[returnOrder,stockItem,qty,restock,request]);
+test('inventory operations migration preserves stock and secures legacy writes',async()=>{
+ const before=await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem]);
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612010005_inventory_operations.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem]),before);
+ await assert.rejects(stockAdjust(sellerA,1),/permission denied/);
+ await as(sellerA,"select public.save_supplier($1,0,'Supplier A','','','',false)",[supplierId]);
+ await as(sellerA,"select public.save_supplier($1,0,'Supplier A','','','',false)",[supplierId]);
+ await assert.rejects(as(sellerB,"select public.save_supplier($1,1,'Changed','','','',false)",[supplierId]),/not found/);
+ assert.equal((await as(sellerB,'select * from public.suppliers')).rows.length,0);
+});
+test('metadata uniqueness, stale versions and tenant isolation',async()=>{
+ await details();await assert.rejects(details('Changed',randomUUID(),sellerA,1),/changed/);
+ await assert.rejects(details('Wrong',randomUUID(),sellerB),/not found/);
+ await assert.rejects(as(sellerA,"select public.save_item_details($1,$2,'sku-1','','',null,$3)",[itemA,(await one('select version from public.catalog_items where id=$1',[itemA])).version,randomUUID()]),/unique/);
+ const req=randomUUID(),v=(await one('select version from public.catalog_items where id=$1',[stockItem])).version;
+ await details('SKU-1',req,sellerA,v);await details('SKU-1',req,sellerA,v);
+});
+test('stock counts reject stale values; adjustments and zero counts are retry safe',async()=>{
+ const req=randomUUID();await adj('add',10,0,100,req);await adj('add',10,0,100,req);
+ await assert.rejects(adj('add',11,0,100,req),/already used/);
+ await assert.rejects(adj('count',5,0),/Stock changed/);
+ await adj('count',10,10);await adj('count',8,10);
+ await assert.rejects(adj('remove',9),/below zero/);
+ await assert.rejects(adj('add',1,0,100,randomUUID(),sellerB),/unavailable/);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,8);
+});
+test('purchases do not add stock until receipt; whole quantities and ownership enforced',async()=>{
+ const req=randomUUID();purchaseId=(await purchase(10,200,req)).rows[0].id;
+ assert.equal((await purchase(10,200,req)).rows[0].id,purchaseId);
+ purchaseLine=(await one('select id from public.purchase_lines where purchase_order_id=$1',[purchaseId])).id;
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,8);
+ await assert.rejects(purchase(1.5),/whole quantities/);await assert.rejects(purchase(1,100,randomUUID(),sellerB),/unavailable/);
+ await assert.rejects(receive(1,randomUUID(),sellerB),/not found/);
+ await assert.rejects(receive(11),/Invalid/);
+ assert.equal((await one('select received from public.purchase_lines where id=$1',[purchaseLine])).received,0);
+});
+test('partial deliveries calculate weighted average and cannot be received twice',async()=>{
+ const req=randomUUID();await receive(2,req);await receive(2,req);
+ assert.deepEqual(await one('select stock_on_hand,average_cost_cents from public.catalog_items where id=$1',[stockItem]),{stock_on_hand:10,average_cost_cents:120});
+ assert.equal((await one('select status from public.purchase_orders where id=$1',[purchaseId])).status,'partial');
+ await assert.rejects(receive(3,req),/already used/);
+ await as(sellerA,"select public.cancel_purchase($1,'Supplier cannot deliver',$2)",[purchaseId,randomUUID()]);
+ await assert.rejects(receive(1),/closed/);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,10);
+ purchaseId=(await purchase(2,120)).rows[0].id;purchaseLine=(await one('select id from public.purchase_lines where purchase_order_id=$1',[purchaseId])).id;
+ await receive(2);assert.equal((await one('select status from public.purchase_orders where id=$1',[purchaseId])).status,'received');await assert.rejects(receive(1),/closed/);
+});
+test('returns require delivery, respect original sold quantities and preserve payments',async()=>{
+ returnOrder=(await stockSale(sellerA,3)).rows[0].id;
+ assert.equal((await one("select unit_cost_cents from public.stock_movements where order_id=$1 and movement_type='sale'",[returnOrder])).unit_cost_cents,120);
+ await assert.rejects(returned(1),/delivered/);
+ await advance(sellerA,returnOrder,'new','preparing');await advance(sellerA,returnOrder,'preparing','ready');await advance(sellerA,returnOrder,'ready','delivered');
+ const before=await one('select total_cents,paid_cents from public.orders where id=$1',[returnOrder]);
+ const req=randomUUID();await returned(1,true,req);await returned(1,true,req);await returned(1,false);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,10);
+ await assert.rejects(returned(2),/Invalid return/);await assert.rejects(returned(1,true,randomUUID(),sellerB),/not found/);
+ assert.deepEqual(await one('select total_cents,paid_cents from public.orders where id=$1',[returnOrder]),before);
+ assert.equal((await as(sellerB,'select * from public.stock_returns')).rows.length,0);
+});
+test('export matches filters, and expiry allows reads but prohibits operations',async()=>{
+ const data=(await as(sellerA,"select public.inventory_export('SKU-1','all',false) as data")).rows[0].data;
+ assert.equal(data.rows.length,1);assert.equal(data.rows[0].stock_on_hand,10);
+ assert.equal((await as(sellerB,"select public.inventory_export('SKU-1','all',false) as data")).rows[0].data.rows.length,0);
+ await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+ await assert.rejects(adj('add',1),/inactive/);await assert.rejects(purchase(),/inactive/);await assert.rejects(returned(1),/inactive/);await assert.rejects(details(),/inactive/);
+ assert.equal((await as(sellerA,"select public.inventory_export('','all',false) as data")).rows[0].data.rows.length,1);
+ await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);await assert.rejects(as(sellerA,"select public.inventory_export('','all',false)"),/unavailable/);
+ await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
+});
+let shiftId,posOrder,cancelOrder,expenseId;
+const cash=(action,amount,shift=shiftId,request=randomUUID(),user=sellerA)=>as(user,"select public.manage_cash($1,$2,'Cash verified',$3,$4) as data",[action,amount,shift??null,request]);
+const posSale=(quantity=2,discount=1000,advance=5000,method='cash',request=randomUUID(),user=sellerA)=>as(user,"select public.create_order_v5($1,null,'POS Customer','','',$2::jsonb,$3,$4,null,$5) as id",[request,JSON.stringify([{catalog_item_id:stockItem,description:'Tracked product',quantity,unit_price_cents:10000}]),advance,method,discount]);
+const finance=(order,action,amount=0,method='cash',request=randomUUID(),user=sellerA)=>as(user,"select public.adjust_order_finance($1,$2,$3,$4,'Approved correction',$5)",[order,action,amount,method,request]);
+const supplierPay=(direction,amount,request=randomUUID(),user=sellerA)=>as(user,"select public.pay_supplier($1,$2,$3,'bank_transfer','Supplier settlement',$4)",[purchaseId,direction,amount,request]);
+const supplierReturn=(qty,request=randomUUID(),user=sellerA)=>as(user,"select public.return_to_supplier($1,$2,'Goods accepted by supplier',$3)",[purchaseLine,qty,request]);
+test('POS migration preserves historical totals, blocks legacy sales and requires a cash shift',async()=>{
+ const before=await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]);
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612010006_pos_operations.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]),before);
+ await assert.rejects(stockSale(sellerA),/permission denied/);
+ const stockBefore=(await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand;
+ await assert.rejects(posSale(),/Open a cash drawer/);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,stockBefore);
+ const req=randomUUID();shiftId=(await cash('open',10000,null,req)).rows[0].data.id;
+ assert.equal((await cash('open',10000,null,req)).rows[0].data.id,shiftId);
+ await assert.rejects(cash('open',0),/already open/);
+});
+test('discounted sales are atomic and retry-safe with exact cash and document totals',async()=>{
+ const req=randomUUID();posOrder=(await posSale(2,1000,5000,'cash',req)).rows[0].id;
+ assert.equal((await posSale(2,1000,5000,'cash',req)).rows[0].id,posOrder);
+ await assert.rejects(posSale(2,2000,5000,'cash',req),/already used/);
+ assert.deepEqual(await one('select total_cents,paid_cents,discount_cents from public.orders where id=$1',[posOrder]),{total_cents:19000,paid_cents:5000,discount_cents:1000});
+ const drawer=(await as(sellerA,'select public.cash_summary() as data')).rows[0].data;
+ assert.equal(drawer.expected,15000);assert.equal(drawer.movements.length,1);
+ await assert.rejects(posSale(1,10000),/Invalid discount/);await assert.rejects(posSale(1,9999,2),/Invalid discount/);
+ const doc=(await as(sellerA,'select public.order_document($1,null) as data',[posOrder])).rows[0].data;
+ assert.equal(doc.order.discount_cents,1000);assert.equal(doc.order.credit_cents,0);
+});
+test('credits reduce collection limits and refunds never exceed money owed',async()=>{
+ const creditRequest=randomUUID();await finance(posOrder,'credit',15000,'cash',creditRequest);await finance(posOrder,'credit',15000,'cash',creditRequest);
+ await assert.rejects(as(sellerA,"select public.record_payment($1,$2,1,'bank_transfer','extra')",[posOrder,randomUUID()]),/outstanding/);
+ await assert.rejects(finance(posOrder,'refund',1001),/exceeds/);
+ const req=randomUUID();await finance(posOrder,'refund',1000,'cash',req);await finance(posOrder,'refund',1000,'cash',req);
+ assert.equal((await one('select refunded_cents from public.orders where id=$1',[posOrder])).refunded_cents,1000);
+ assert.equal((await as(sellerA,'select public.cash_summary() as data')).rows[0].data.expected,14000);
+ await assert.rejects(finance(posOrder,'credit',4001),/exceeds/);
+ await assert.rejects(finance(posOrder,'credit',1,'cash',randomUUID(),sellerB),/not found/);
+ await assert.rejects(as(sellerA,"select public.record_payment_legacy($1,$2,1,'cash','')",[posOrder,randomUUID()]),/permission denied/);
+});
+test('cancellation releases stock once, credits value and prevents progression',async()=>{
+ cancelOrder=(await posSale(1,0,100,'bank_transfer')).rows[0].id;
+ const before=(await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand;
+ const req=randomUUID();await finance(cancelOrder,'cancel',0,'cash',req);await finance(cancelOrder,'cancel',0,'cash',req);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,before+1);
+ assert.equal((await one('select credit_cents from public.orders where id=$1',[cancelOrder])).credit_cents,10000);
+ await assert.rejects(finance(cancelOrder,'cancel'),/Only undelivered/);
+ await assert.rejects(advance(sellerA,cancelOrder,'new','preparing'),/Cancelled/);
+ await assert.rejects(changeDue(sellerA,cancelOrder,null,sriLankaToday),/Cancelled/);
+ await finance(cancelOrder,'refund',100,'bank_transfer');
+ await assert.rejects(finance(returnOrder,'cancel'),/Only undelivered/);
+});
+test('supplier returns reduce bill and stock, with bounded supplier refunds',async()=>{
+ const account=(await as(sellerA,'select public.supplier_account($1) as data',[purchaseId])).rows[0].data;
+ assert.equal(account.balance,240);
+ await assert.rejects(supplierPay('payment',241),/exceeds/);
+ const req=randomUUID();await supplierPay('payment',240,req);await supplierPay('payment',240,req);
+ const before=(await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand;
+ const ret=randomUUID();await supplierReturn(1,ret);await supplierReturn(1,ret);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,before-1);
+ assert.equal((await as(sellerA,'select public.supplier_account($1) as data',[purchaseId])).rows[0].data.balance,-120);
+ await assert.rejects(supplierPay('refund',121),/exceeds/);await supplierPay('refund',120);
+ await assert.rejects(supplierReturn(2),/exceeds/);
+ await assert.rejects(supplierReturn(1,randomUUID(),sellerB),/not found/);
+ await assert.rejects(supplierPay('payment',1,randomUUID(),sellerB),/not found/);
+});
+test('expenses, reversals and drawer closing reconcile cash with immutable closed shifts',async()=>{
+ const request=randomUUID(),run=()=>as(sellerA,"select public.record_expense(500,'cash','Transport','Delivery',$1) as data",[request]);
+ expenseId=(await run()).rows[0].data.id;await run();
+ assert.equal((await as(sellerA,'select public.cash_summary() as data')).rows[0].data.expected,13500);
+ const reverse=randomUUID();await as(sellerA,"select public.reverse_expense($1,'Wrong expense',$2)",[expenseId,reverse]);await as(sellerA,"select public.reverse_expense($1,'Wrong expense',$2)",[expenseId,reverse]);
+ await assert.rejects(as(sellerA,"select public.reverse_expense($1,'Again',$2)",[expenseId,randomUUID()]),/already reversed/);
+ await cash('out',2000);await cash('in',1000);
+ const requestClose=randomUUID();await cash('close',12900,shiftId,requestClose);await cash('close',12900,shiftId,requestClose);
+ const shift=await one('select expected_cents,counted_cents from public.cash_shifts where id=$1',[shiftId]);assert.deepEqual(shift,{expected_cents:13000,counted_cents:12900});
+ await assert.rejects(cash('in',1),/changed/);
+ await assert.rejects(as(sellerA,"select public.record_expense(100,'cash','Transport','Trip',$1)",[randomUUID()]),/Open a cash/);
+});
+test('reports reconcile credits and cash, protect tenants and respect expiry',async()=>{
+ const day=(await one("select (now() at time zone 'Asia/Colombo')::date::text as day")).day;
+ const report=(await as(sellerA,'select public.business_report($1,$1) as data',[day])).rows[0].data;
+ assert.ok(report.credits>=25000);assert.equal(report.refunds,1100);assert.equal(report.expenses,0);assert.equal(report.supplier_payments,120);
+ await assert.rejects(as(sellerA,"select public.business_report('2020-01-01','2026-01-01')"),/366 days/);
+ for(const table of ['cash_shifts','cash_movements','expenses','supplier_payments','supplier_returns','order_credits','customer_refunds','pos_actions']){
+ assert.equal((await as(sellerB,`select * from public.${table}`)).rows.length,0);await assert.rejects(as(sellerA,`delete from public.${table}`),/permission denied/);
+ }
+ await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+ await assert.rejects(cash('open',0),/inactive/);await assert.rejects(finance(posOrder,'credit',1),/inactive/);await assert.rejects(supplierReturn(1),/inactive/);
+ assert.ok((await as(sellerA,'select public.business_report($1,$1) as data',[day])).rows[0].data);
+ await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);await assert.rejects(as(sellerA,'select public.business_report($1,$1)',[day]),/unavailable/);
+ await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
+});
+const logoA=()=>`${shopA}/11111111-1111-4111-8111-111111111111.png`;
+const businessBody=()=>({name:'Shop A Updated',business_type:'Retail',contact_name:'Private Contact',phone:'+94 77 123 4567',whatsapp:'0771234567',business_email:'shop@example.test',address:'12 Test Road\nColombo',registration_number:'REG-TEST',receipt_message:'Thank you!',return_policy:'Returns with receipt.',logo_path:logoA()});
+const saveBusiness=(version,body=businessBody(),request=randomUUID(),user=sellerA)=>as(user,'select public.save_business_profile($1,$2::jsonb,$3) as data',[version,JSON.stringify(body),request]);
+test('business migration creates a private restricted bucket and isolated profile storage',async()=>{
+ // Storage service schema is stubbed; SQL/RLS is real. HTTP file-size/MIME enforcement is a separate live check.
+ await pg.exec(`create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text,unique(bucket_id,name));
+ alter table storage.objects enable row level security;grant usage on schema storage to authenticated,anon;
+ grant select,insert,update,delete on storage.objects to authenticated;grant select on storage.objects to anon;`);
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612010007_business_profile.sql',import.meta.url),'utf8'));
+ const bucket=await one("select * from storage.buckets where id='business-logos'");assert.equal(bucket.public,false);assert.equal(bucket.file_size_limit,2097152);assert.deepEqual(bucket.allowed_mime_types,['image/png']);
+ await as(sellerA,"insert into storage.objects(bucket_id,name) values('business-logos',$1)",[logoA()]);
+ assert.equal((await as(sellerB,"select * from storage.objects where bucket_id='business-logos'")).rows.length,0);
+ await assert.rejects(as(sellerB,"insert into storage.objects(bucket_id,name) values('business-logos',$1)",[`${shopA}/${randomUUID()}.png`]),/row-level security/);
+ await assert.rejects(as(sellerA,"insert into storage.objects(bucket_id,name) values('business-logos',$1)",[`${shopA}/malicious.svg`]),/row-level security/);
+ await as(sellerA,"update storage.objects set name='overwritten' where name=$1",[logoA()]);assert.equal((await one('select name from storage.objects where name=$1',[logoA()])).name,logoA());
+});
+test('business setup saves profile and name without changing login/subscription, and retries safely',async()=>{
+ const before=await one('select email,owner_id,paid_until,monthly_fee_cents from public.shops where id=$1',[shopA]);
+ const request=randomUUID();assert.equal((await saveBusiness(0,businessBody(),request)).rows[0].data.version,1);assert.equal((await saveBusiness(0,businessBody(),request)).rows[0].data.version,1);
+ assert.deepEqual(await one('select email,owner_id,paid_until,monthly_fee_cents from public.shops where id=$1',[shopA]),before);
+ assert.equal((await one('select name from public.shops where id=$1',[shopA])).name,'Shop A Updated');
+ assert.equal((await as(sellerB,'select * from public.business_profiles')).rows.length,0);
+ await assert.rejects(as(sellerA,"update public.business_profiles set contact_name='Forged'"),/permission denied/);
+ await assert.rejects(saveBusiness(0),/changed/);
+ await assert.rejects(saveBusiness(1,{...businessBody(),phone:'abc'}),/check constraint/);
+ await assert.rejects(saveBusiness(1,{...businessBody(),business_email:'invalid'}),/check constraint/);
+ await assert.rejects(saveBusiness(1,{...businessBody(),logo_path:`${shopB}/${randomUUID()}.png`}),/own shop/);
+ await assert.rejects(saveBusiness(1,{...businessBody(),logo_path:`${shopA}/${randomUUID()}.png`}),/own shop/);
+ await assert.rejects(saveBusiness(1,{...businessBody(),name:'Partial rename',address:''}),/check constraint/);
+ assert.equal((await one('select name from public.shops where id=$1',[shopA])).name,'Shop A Updated');
+});
+test('documents contain public business branding but exclude private contact name',async()=>{
+ const doc=(await as(sellerA,'select public.order_document($1,null) as data',[posOrder])).rows[0].data;
+ assert.equal(doc.shop_name,'Shop A Updated');assert.equal(doc.business.phone,'+94 77 123 4567');assert.equal(doc.business.logo_path,logoA());assert.equal(doc.business.contact_name,undefined);
+ assert.equal(doc.business.receipt_message,'Thank you!');assert.equal(doc.order.discount_cents,1000);
+ await saveBusiness(1,{...businessBody(),logo_path:null});assert.equal((await one('select logo_path from public.business_profiles where shop_id=$1',[shopA])).logo_path,null);
+ assert.ok((await one('select name from storage.objects where name=$1',[logoA()])).name);
+});
+test('expired profiles/logos are readable but cannot be changed; suspension blocks reads',async()=>{
+ await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+ assert.equal((await as(sellerA,'select * from public.business_profiles')).rows.length,1);
+ assert.equal((await as(sellerA,'select * from storage.objects')).rows.length,1);
+ await assert.rejects(saveBusiness(2),/inactive/);
+ await assert.rejects(as(sellerA,"insert into storage.objects(bucket_id,name) values('business-logos',$1)",[`${shopA}/${randomUUID()}.png`]),/row-level security/);
+ await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);assert.equal((await as(sellerA,'select * from public.business_profiles')).rows.length,0);assert.equal((await as(sellerA,'select * from storage.objects')).rows.length,0);
+ await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
+});

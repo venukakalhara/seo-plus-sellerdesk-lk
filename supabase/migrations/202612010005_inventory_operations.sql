@@ -225,5 +225,23 @@ end;$$;
 revoke execute on function public.adjust_stock(uuid,integer,text,uuid) from public,anon,authenticated;
 revoke all on function public.save_supplier(uuid,integer,text,text,text,text,boolean),public.save_item_details(uuid,integer,text,text,text,bigint,uuid),public.adjust_stock_v2(uuid,text,integer,integer,bigint,text,uuid),public.create_purchase(uuid,text,jsonb,uuid),public.receive_purchase(uuid,jsonb,text,uuid),public.cancel_purchase(uuid,text,uuid),public.record_stock_return(uuid,uuid,integer,boolean,text,uuid) from public,anon,authenticated;
 grant execute on function public.save_supplier(uuid,integer,text,text,text,text,boolean),public.save_item_details(uuid,integer,text,text,text,bigint,uuid),public.adjust_stock_v2(uuid,text,integer,integer,bigint,text,uuid),public.create_purchase(uuid,text,jsonb,uuid),public.receive_purchase(uuid,jsonb,text,uuid),public.cancel_purchase(uuid,text,uuid),public.record_stock_return(uuid,uuid,integer,boolean,text,uuid) to authenticated;
+create function public.inventory_export(p_search text,p_filter text,p_archived boolean) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare sid uuid; records jsonb;
+begin
+ select id into sid from public.shops where owner_id=auth.uid() and not suspended;
+ if sid is null then raise exception 'Shop access unavailable' using errcode='42501';end if;
+ if p_filter is null or p_filter not in ('all','low','out') then raise exception 'Invalid filter';end if;
+ select jsonb_agg(to_jsonb(t) order by t.name,t.id) into records from (
+ select id,name,sku,barcode,category,stock_on_hand,low_stock_threshold,average_cost_cents,archived from public.catalog_items
+ where shop_id=sid and track_stock and archived=p_archived
+ and (coalesce(p_search,'')='' or strpos(lower(name||' '||sku||' '||barcode||' '||category),lower(p_search))>0)
+ and (p_filter='all' or p_filter='low' and low_stock or p_filter='out' and stock_on_hand=0)
+ order by name,id limit 10001) t;
+ if jsonb_array_length(records)>10000 then raise exception 'Over 10,000 products. Narrow your search before exporting.';end if;
+ return jsonb_build_object('as_of',now(),'rows',coalesce(records,'[]'::jsonb));
+end;$$;
+revoke all on function public.inventory_export(text,text,boolean) from public,anon,authenticated;
+grant execute on function public.inventory_export(text,text,boolean) to authenticated;
 notify pgrst,'reload schema';
 commit;

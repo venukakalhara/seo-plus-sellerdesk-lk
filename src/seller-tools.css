@@ -4,3 +4,18 @@
 .due-reminders,.document-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:20px 0}.due-reminders strong{background:#e5efdd;border-radius:5px;padding:4px 9px}.due-reminders>span{font-size:.875rem;color:var(--muted)}.document-action .notice{margin-top:10px}.payment-row{flex-wrap:wrap}.document-actions .muted{margin:0}
 
 .button-link{display:inline-flex;padding:12px 18px;border-radius:8px;background:var(--green);color:white;font-size:.9rem}.inventory-metric{display:block;text-align:left}.inventory-metric:hover{background:#eef5e9}.inventory-metric span,.inventory-metric small{display:block}
+.inventory-nav {display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}
+.inventory-nav a {padding:10px 18px;border-radius:9px;color:var(--green,#215d4d);border:1px solid #dbe5df;text-decoration:none}
+.inventory-nav a.active {background:#eaf2e8;font-weight:700}
+.purchase-draft-line,.activity-entry,.stock-return {padding:18px 0;border-bottom:1px solid #dbe5df}
+.activity-entry {padding:20px}.activity-entry summary,.stock-return summary {cursor:pointer;font-weight:600}
+.activity-entry dl>div {display:flex;gap:20px;padding:5px 0}.activity-entry dd {overflow-wrap:anywhere}
+.receive-quantity {min-width:80px;max-width:110px}.stock-return {margin-bottom:20px}
+.order-finance {border-block:1px solid #dbe5df;padding:20px 0;margin:20px 0}
+.order-finance details {padding:14px 0}.order-finance summary {font-weight:600;cursor:pointer}
+.pos-form {margin-top:16px}.report-filters {display:flex;flex-wrap:wrap;align-items:end;gap:16px;margin:24px 0}
+.report-filters label {margin:0}.panel.padded {padding:24px;margin-bottom:24px}
+.sidebar {overflow-y:auto}.inventory-nav {flex-direction:row}.badge.cancelled {background:#fbece7;color:#9a4936}.badge.settled {background:#eaf4e8;color:#386c35}.report-metrics {margin-top:20px}
+@media(max-width:760px){.sidebar {overflow-y:visible}.report-filters label {flex:1;min-width:130px}.pos-form .checkbox {align-items:flex-start}}
+.business-settings {max-width:950px}.business-logo-editor {display:grid;grid-template-columns:160px minmax(0,1fr);gap:24px;align-items:start}.business-logo-preview,.business-logo-placeholder {width:150px;height:150px;object-fit:contain;border:1px solid #dbe5df;border-radius:12px;padding:12px;background:#f8faf9}.business-logo-placeholder {display:grid;place-items:center;color:#637569}.business-settings small {display:block;font-weight:400;line-height:1.5;margin-top:6px;color:#637569}.business-settings .panel h2 {margin-bottom:22px}.business-settings input[type=file] {max-width:100%}
+@media(max-width:760px){.business-logo-editor {grid-template-columns:1fr;gap:16px}}

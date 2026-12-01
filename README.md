@@ -1,5 +1,14 @@
 # SEO PLUS SellerDesk LK
 
+## Current POS implementation
+
+The local application includes seller/admin login, subscription access, customers/catalogue, whole-unit inventory, suppliers/purchasing, physical returns, discounted orders, customer credits/refunds, cancellation with stock release, expense/reversal records, cash drawer shifts, date-filtered reports and printable invoices/receipts. The historical stage notes below describe incremental work; stage 6 supersedes earlier statements about missing refunds, discounts, purchasing and cash shifts.
+
+**Live rollout is pending.** After existing migrations 001?004, apply 005 if not already applied, then `supabase/migrations/202612010006_pos_operations.sql` once. Do not rerun previously successful migrations. Refresh all frontend tabs after updating the backend. No privileged database credentials are in the frontend and this implementation has not applied stage 6 remotely.
+
+This is an online, single-owner, single-location POS. It is not an offline application, multi-branch warehouse system, tax engine, payment gateway, courier/COD reconciliation system, or full accounting package. Cash/bank entries record money moved externally; they do not transfer money themselves.
+
+
 A mobile-first subscription workspace for Sri Lankan business owners, using React, strict TypeScript, Vite, Supabase Auth and PostgreSQL.
 
 ## Stage 4: inventory for the POS workflow
@@ -14,7 +23,7 @@ Run only `supabase/migrations/202612010004_inventory.sql` after stage 3, then re
 
 All stock writes and order creation lock the shop row, serializing competing sales and adjustments. Automated embedded PostgreSQL tests cover the last-unit boundary, atomic rollback, retries, access control and ledger reconciliation. A real multi-connection race test remains part of staging validation; the embedded engine is not proof of concurrent remote sessions.
 
-Stock adjustments use whole units in this stage. Fractional quantities, barcode scanning, supplier purchasing, returns/cancellation with restocking, discounts, cash drawer shifts, and offline POS operation are not implemented. This is the stock foundation for the requested affordable subscription POS, not a claim that the complete POS roadmap is finished.
+Historical stage-4 scope: whole-unit stock foundation. Stages 5?6 below add supplier purchasing, returns, cancellation/restocking, discounts and cash shifts. Fractional quantities, camera scanning and offline operation remain outside scope.
 
 ## Stage 3: due dates and PDF documents
 
@@ -44,7 +53,7 @@ After the migration, refresh the frontend and test:
 5. Archive a directory record in Edit. It remains in archived records and old orders, but disappears from new-order choices. Uncheck Archive to restore it.
 6. Verify Seller B cannot see or mutate A's directory, linked orders or status history. Expiry allows reads only; suspension blocks business reads and writes.
 
-Status progression is forward-only in this stage. Cancellation, returns and status corrections need dedicated audited workflows in a later stage. Customer history does not guess associations by matching names or phone numbers. Catalogue prices are defaults; sellers may agree a different snapshotted price on each new order. No inventory/stock behavior is implied.
+Historical stage-2 status progression is forward-only. Stage 6 adds audited cancellation and financial credits/refunds; physical returns are in stage 5. Customer history does not guess associations by matching names or phone numbers. Catalogue prices are defaults; sellers may agree a different snapshotted price on each new order. No inventory/stock behavior is implied.
 
 Checks: 17 PostgreSQL tests pass, including the original payment/subscription regression suite. Build includes strict TypeScript checks. Remote stage-2 migration and browser acceptance require the SQL update above; no privileged database credential is stored in the frontend.
 
@@ -137,7 +146,7 @@ Use one admin and two test sellers on a separate staging Supabase project. Never
 ## Calculations and access rules
 
 - Sales = all recorded order totals. Received = customer payment ledger sum. Outstanding = total minus paid. These are all-time totals; only ‚ÄúOrders today‚Äù filters to the Sri Lankan calendar date.
-- This stage has no cancellation/refund UI, stock or COD. Do not record courier collections as ordinary received payments; add dedicated reconciliation first.
+- Stage 6 supports customer refunds and cancellation; COD reconciliation is not implemented. Do not record money still held by a courier as a received customer payment.
 - Order lines snapshot description, quantity and unit price; totals are computed on the server.
 - Order + lines + advance commit atomically. Payment writes lock the shop/order, reject overpayments and update totals in one transaction.
 - Retries retain their UUID while the form is open. After an uncertain response, retry that form or inspect records before starting a new form with a new UUID.
@@ -172,3 +181,75 @@ Follow Supabase's [CLI backup/restore guide](https://supabase.com/docs/guides/pl
 Restore into a **new staging project first**, using the documented roles ‚Üí schema ‚Üí data sequence, a single transaction and stop-on-error. Reconfigure Auth URLs, SMTP and secrets, redeploy the function, then verify both seller logins, ownership, ledger totals and subscription expiry against the backup. A backup is accepted only after this restore drill. Never overwrite production as a test. If Storage is added later, back up object contents separately.
 
 References: [Password Auth](https://supabase.com/docs/guides/auth/passwords), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [Edge deployment](https://supabase.com/docs/guides/functions/deploy), [secrets](https://supabase.com/docs/guides/functions/secrets), [backups](https://supabase.com/docs/guides/platform/backups).
+
+
+## Inventory operations (stage 5)
+
+Whole units only, one stock location per shop. Apply `supabase/migrations/202612010005_inventory_operations.sql` **once**, after migrations 001?004. For an existing project, paste only this new file into a new Supabase SQL Editor query and run it as one transaction. Do not rerun the earlier inventory migration (004); its existing `track_stock` column is expected. Deploy/reload the updated frontend after the migration succeeds. This local implementation has not applied the new SQL to the live project.
+
+Included:
+- Inventory navigation for Stock, Purchases, Suppliers and Activity.
+- Product SKU/barcode (shop-unique, including archived products), category and optional average cost. Search stock by name, SKU, barcode or category; catalogue order selection supports SKU/barcode search. Keyboard scanners can type into search; there is no camera scanning.
+- Supplier creation, editing, archiving and restoration, with stale-version protection.
+- Purchase orders, partial receipts, complete receipts and cancellation of outstanding quantities. Creating a purchase alone does not add stock. Received stock remains when a partially received purchase is cancelled. Supplier payment accounting is not included.
+- Stock additions/removals and counted available quantities, with reasons and history. Counts exclude quantities committed to saved orders. A changed balance rejects a stale count; a zero-difference count still appears in Activity.
+- Weighted average cost and current available stock value. Unknown costs remain unknown and are excluded from the known-value total; this is not a profit report. Editing average cost revalues current stock and is audited.
+- Physical customer returns from delivered tracked orders, bounded by sold quantity minus prior returns. Resellable returns restock once at the original recorded sale cost; damaged returns are logged without restocking. Old sales with no recorded cost retain unknown cost. Returns do not change invoices, customer balances or payment ledgers and do not issue refunds.
+- CSV export of the current stock filters, in one database snapshot, maximum 10,000 rows (narrow filters for larger sets). Cost is exported in integer cents. Text cells are protected against spreadsheet formula injection.
+- Per-shop permissions, read access after expiry, suspended-access blocking and transactional retry protection. Retrying a form with the same values does not repeat the movement. If changing values after an uncertain response, check history first.
+
+Seller walkthrough after migration:
+1. Open Inventory ? Add / manage products. Add a product and enable stock tracking.
+2. Return to Inventory ? Details / cost. Set SKU, barcode, category and known unit cost if available.
+3. Record existing stock using Adjust stock ? Add stock, with quantity, actual incoming unit cost (or unknown) and reason.
+4. Add a supplier under Suppliers. Create a purchase under Purchases. Open it and receive only the units physically delivered; the remaining quantities stay open.
+5. Save an order using the tracked catalogue product. Confirm stock falls once. Deliver it, then open Inventory returns in order details to test a physical return if needed.
+6. Check stock history, Activity, low/out-of-stock filters and CSV export. Test the same screens on a phone before production rollout.
+
+Validation: `npm test` runs database migration/permission/retry/receipt/count/return/export tests plus document/CSV tests. `npm run build` checks TypeScript and production bundling. These are local automated checks, not live browser acceptance or multi-connection database concurrency tests. Batch/expiry/serial tracking, multiple warehouses, supplier returns and automated reorder purchasing are outside this one-location module.
+
+
+## POS operations (stage 6)
+
+- **Cash drawer:** open a shift with physically counted opening float before cash sales, payments, refunds, expenses or supplier settlements. Bank transfers bypass the cash drawer. Cash in/out records owner float, withdrawals and banking, not income or expenses. Close with physical counted cash; expected and difference are immutable. One shift per shop, shared across devices. Old cash payments are not backfilled into the new shift; the opening float represents actual cash already in hand. Recent history shows 20 shifts and 100 current-shift movements; expected balance uses every movement.
+- **Discounts:** fixed LKR amount at creation, nonnegative and less than subtotal (zero-value orders not supported). Order total is after discount; original item prices and the discount are preserved. Retrying the same request cannot repeat stock/payment effects.
+- **Credits:** reduce the customer's charge, bounded by original discounted total. They do not move stock or money. Outstanding is `max(total - credits - payments, 0)`; refund owed is `max(payments - total + credits - refunds, 0)`. Original payment ledger is preserved.
+- **Cancellation:** undelivered orders only; releases committed stock once, credits remaining value, blocks progression/scheduling/payment. Existing customer payments create refund liability; the refund must be recorded separately. Delivered goods use physical returns plus an appropriate financial credit, rather than cancellation.
+- **Refunds:** record actual cash/bank repayment, bounded by refund liability. Physical inventory returns remain separate, so damaged goods need not be restocked. The application never transfers funds.
+- **Expenses:** record actual spending by category and method. An audited reversal preserves the original entry and returns cash to the current drawer when applicable. Do not reverse spending that still occurred merely to hide it. Record inventory purchases under Purchases rather than duplicating them as expenses.
+- **Supplier account:** only received goods become payable. Payments cannot exceed received value less supplier returns/previous net payments. Supplier returns must be physically sent back, within received and available quantities, and accepted for credit at the purchase unit cost. They remove stock at current average inventory cost and credit the supplier bill at purchase cost. Overpayment caused by a later return becomes money owed by the supplier; record the refund when received. Supplier advance payments and partial negotiated return credits are not supported.
+- **Reports:** inclusive Sri Lanka dates, up to 366 days. Sales are reported after discounts on order date; credits/refunds are on their own event date, so earlier-order corrections can make net sales activity negative. Expense reversals apply on reversal date. Money flow includes cash/bank payments and supplier settlements, excludes owner deposits/withdrawals, and is not profit. Current outstanding/refund liability cards are all-time snapshots. Export uses the same displayed report snapshot; CSV monetary values are cents.
+- **Documents:** invoices/receipts show discount, credits, refunds, nonnegative outstanding, refund liability and cancellation status. Original receipts remain proof of a specific payment, even when it was later refunded.
+
+### Final integrated acceptance sequence (after both new migrations)
+
+Use a dedicated test shop, with a paid subscription, and test-only products. Do not add fabricated transactions to a real trading ledger.
+
+1. Admin invite/login/renew/suspend/restore and seller password recovery should still work. Open a second seller account to verify isolation.
+2. Seller ? Cash drawer ? Open with LKR 1,000 physically counted test float.
+3. Create tracked product with opening 10 units at LKR 100; set SKU/barcode/category. Add a supplier and order 5 more at LKR 100. Receive 2, verify 12 stock and partial status, receive 3 and verify 15 stock. Pay the supplier LKR 500 cash; expected drawer LKR 500.
+4. Sell 2 units at LKR 200 each, give LKR 50 discount, receive full LKR 350 cash. Verify total 350, stock 13, drawer LKR 850. Print invoice and receipt and inspect mobile layout.
+5. Cancel this undelivered order; stock becomes 15 and refund owed LKR 350. Record LKR 350 cash refund; drawer returns to LKR 500. Retry the original request in automated tests to prove no duplicate effects; don't create a second manual transaction.
+6. Create another sale, deliver it, record one resellable physical return, then record a financial credit and refund only when appropriate. Confirm stock and money change independently; also test a damaged non-restockable return.
+7. Return 1 received purchase unit to supplier. Supplier owes LKR 100 if fully paid. Record that refund cash. Verify stock falls once and supplier balance clears.
+8. Record a cash expense LKR 50, reverse it with a reason, then make a cash-out LKR 100. Check each drawer movement. Count physical cash, close, and verify expected/count/difference. Cash writes without an open shift must fail; bank writes remain available.
+9. Check date reports, current outstanding/refund liability, product movement history, customer history, CSV exports, archived suppliers/products and low/out-of-stock filters.
+10. Expire the subscription: reads allowed, all writes denied. Suspend: business reads and writes denied. Test keyboard operation and narrow/mobile screens.
+
+Local automated checks pass against actual migrations in PGlite and TypeScript/Vite build. Live Supabase Auth, browser visual/mobile acceptance, multiple concurrent PostgreSQL sessions, email delivery and deployment are still separate acceptance checks. Browser access host was unavailable and the SellerDesk native window was minimized during this implementation; visual acceptance was not claimed.
+
+## Business profile and branding (stage 7)
+
+Apply `supabase/migrations/202612010007_business_profile.sql` once after 001ñ006. It creates `business_profiles`, the private `business-logos` Storage bucket, owner-scoped Storage policies, a version-checked profile save RPC, and branded document data. The SQL expects the standard Supabase Storage schema. Do not manually create a public bucket with this name.
+
+Seller ? **Business settings** collects business name/type, owner/contact name, phone, optional WhatsApp/business email, shop address, optional registration number, receipt message and return policy. The sign-in email, ownership, subscription and shop reference remain unchanged. An active seller without a completed profile is directed to setup; subscription and settings remain reachable. Inactive shops can read existing details and complete setup after renewal/activation. Suspended shops cannot read the profile or logo.
+
+Logo input accepts PNG/JPEG/WebP up to 2 MB and 4096 ◊ 4096. The browser decodes and re-encodes it as PNG, scaled within 1024 ◊ 1024; the bucket accepts PNG up to 2 MB. Random immutable filenames prevent replacement races. Save updates the profile reference; **Remove logo on save** clears it. Replaced/abandoned uploaded objects remain private for administrator retention cleanup via the Storage API; never delete Storage object metadata directly through SQL. Profile saves retry safely, and stale edits from another tab are rejected.
+
+Invoices and receipts embed the downloaded PNG and display business address/phone/WhatsApp/email, optional registration number and footer text. The private owner/contact name is not included in document data. Document generation warns if the logo could not be downloaded and opens the text document without it. Reprints use the current profile; previously downloaded PDFs do not change. HTML text is escaped and only PNG data URLs are accepted for the logo.
+
+Automated tests cover migration, private-bucket configuration, SQL/RLS isolation, version checks, retries, validation rollback, expiry/suspension, logo removal and document escaping. The embedded test database stubs Storage tables, so actual Storage HTTP upload limits, browser image decoding, setup navigation and printed/mobile layout still require live acceptance. Build and all 51 tests passed locally. The stage-7 migration has not been applied remotely.
+
+Live acceptance after migrations: sign in as an active seller ? complete setup ? upload a small logo ? save ? navigate to dashboard ? reopen settings ? replace/remove/save logo ? export invoice/receipt and inspect details. Try another seller and confirm isolation. Also try a file above 2 MB, an unsupported file, an invalid phone/email, and a stale settings tab. Verify old order totals and the login email remain unchanged.
+
+Storage design references: [Supabase private buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals), [bucket limits](https://supabase.com/docs/guides/storage/buckets/creating-buckets), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control).

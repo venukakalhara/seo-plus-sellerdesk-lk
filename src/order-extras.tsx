@@ -1,3 +1,4 @@
+import {logoData} from './business-logo';
 import { useState, type FormEvent } from 'react';
 import { rpc, message, type Order } from './lib';
 import { Notice } from './ui';
@@ -9,7 +10,7 @@ export function DocumentButton({ orderId, paymentId }: { orderId: string; paymen
   setError(''); const view=window.open('','_blank');
   if(!view){setError('Allow pop-ups for this app to open the printable document.');return;}
   view.opener=null; view.document.title='Preparing document'; view.document.body.textContent='Loading your document…'; setBusy(true);
-  try { const data=await rpc<DocumentData>('order_document',{p_order_id:orderId,p_payment_id:paymentId??null}); if(view.closed) return; view.document.open();view.document.write(documentHtml(data));view.document.close(); }
+  try { const data=await rpc<DocumentData>('order_document',{p_order_id:orderId,p_payment_id:paymentId??null}); if(data.business?.logo_path){try{data.logo_data_url=await logoData(data.business.logo_path);}catch{setError('Document opened without the logo because the image could not be loaded. Retry to include the logo.');}} if(view.closed) return; view.document.open();view.document.write(documentHtml(data));view.document.close(); }
   catch(e){view.close();setError(message(e));}finally{setBusy(false);}
  }
  return <div className="document-action"><button type="button" disabled={busy} onClick={()=>void open()}>{busy?'Preparing…':paymentId?'Receipt PDF':'Invoice PDF'}</button>{error&&<Notice>{error}</Notice>}</div>;
