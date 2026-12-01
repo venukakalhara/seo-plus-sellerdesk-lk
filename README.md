@@ -2,6 +2,20 @@
 
 A mobile-first subscription workspace for Sri Lankan business owners, using React, strict TypeScript, Vite, Supabase Auth and PostgreSQL.
 
+## Stage 4: inventory for the POS workflow
+
+Run only `supabase/migrations/202612010004_inventory.sql` after stage 3, then refresh all app tabs. It adds Inventory to the seller workspace. Legacy order/catalogue-write RPCs lose browser execution privileges; the new order flow is the only client sale path, preventing old endpoints from skipping stock checks.
+
+1. Products / Services → add or edit a **Product**, enable **Track inventory**, and set the low-stock alert level. Services do not track stock. Once enabled, tracking cannot be disabled; archive the item instead to preserve the ledger.
+2. Inventory → Adjust stock → Add stock. Record the actual opening quantity with reason `Opening stock`. Existing products default to untracked with zero stock; old sales are never retroactively deducted.
+3. Use Add from products / services in New order to select that product. Saving the order commits its quantities immediately, even when only partially paid. Delivery does not deduct again. Custom lines do not represent tracked stock; they are for custom products/services.
+4. Inventory shows available units, low-stock/out-of-stock filters, and paginated movement history. Add restocks or remove damaged units with a reason; corrections are additional movements, never edits to history. These quantities are available-to-sell balances, not a separate warehouse physical/reserved-stock model.
+5. A saved order, its payment, and all stock deductions are one transaction. Duplicate product lines are combined for stock validation. An insufficient item rolls back the whole sale, including its advance payment. Retry UUIDs prevent duplicate deductions and adjustments.
+
+All stock writes and order creation lock the shop row, serializing competing sales and adjustments. Automated embedded PostgreSQL tests cover the last-unit boundary, atomic rollback, retries, access control and ledger reconciliation. A real multi-connection race test remains part of staging validation; the embedded engine is not proof of concurrent remote sessions.
+
+Stock adjustments use whole units in this stage. Fractional quantities, barcode scanning, supplier purchasing, returns/cancellation with restocking, discounts, cash drawer shifts, and offline POS operation are not implemented. This is the stock foundation for the requested affordable subscription POS, not a claim that the complete POS roadmap is finished.
+
 ## Stage 3: due dates and PDF documents
 
 For the existing project, run only `supabase/migrations/202612010003_due_dates_documents.sql` in SQL Editor once, after stage 2. Existing orders retain their balances and start without a due date.

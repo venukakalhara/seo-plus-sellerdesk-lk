@@ -287,3 +287,70 @@ test('expiry permits documents but not scheduling; suspension blocks documents',
  await assert.rejects(as(sellerA,'select public.order_document($1,null)',[dueOrder]),/Order not found/);
  await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
 });
+
+const stockItem=randomUUID();
+const stockAdjust=(user,delta,request=randomUUID(),item=stockItem)=>as(user,"select public.adjust_stock($1,$2,'Stock count',$3) as balance",[item,delta,request]);
+const stockSale=(user,quantity=1,request=randomUUID(),items=null)=>as(user,
+ "select public.create_order_v4($1,null,'Stock Customer','','',$2::jsonb,100,'cash',null) as id",
+ [request,JSON.stringify(items??[{catalog_item_id:stockItem,description:'Tracked product',quantity,unit_price_cents:10000}])]);
+test('inventory migration preserves balances and does not invent historical stock',async()=>{
+ const before=await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]);
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612010004_inventory.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]),before);
+ const old=await one('select track_stock,stock_on_hand from public.catalog_items where id=$1',[itemA]);
+ assert.equal(old.track_stock,false);assert.equal(old.stock_on_hand,0);
+ await as(sellerA,"select public.save_catalog_item_v2($1,0,'Tracked product','product',10000,false,true,2)",[stockItem]);
+ await assert.rejects(as(sellerA,"select public.save_catalog_item_v2($1,0,'Service','service',10000,false,true,2)",[randomUUID()]),/Invalid inventory settings/);
+ await assert.rejects(as(sellerA,"select public.save_catalog_item_v2($1,1,'Tracked product','product',10000,false,false,2)",[stockItem]),/cannot be disabled/);
+});
+test('opening stock is ledger-backed, idempotent, bounded and isolated',async()=>{
+ const request=randomUUID();await stockAdjust(sellerA,5,request);await stockAdjust(sellerA,5,request);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,5);
+ await assert.rejects(stockAdjust(sellerA,6,request),/already used/);
+ await assert.rejects(stockAdjust(sellerA,-6),/below zero/);
+ await assert.rejects(stockAdjust(sellerA,0),/non-zero/);
+ await assert.rejects(stockAdjust(sellerB,5),/unavailable/);
+ await assert.rejects(as(sellerA,'update public.catalog_items set stock_on_hand=500'),/permission denied/);
+ assert.equal((await as(sellerB,'select * from public.stock_movements')).rows.length,0);
+ assert.equal((await as(sellerA,'select * from public.stock_movements')).rows.length,1);
+});
+test('sale deducts stock once; insufficient combined lines roll back order and payment',async()=>{
+ const request=randomUUID();const oid=(await stockSale(sellerA,2,request)).rows[0].id;
+ assert.equal((await stockSale(sellerA,2,request)).rows[0].id,oid);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,3);
+ const before=await one('select (select count(*) from public.orders) as orders,(select count(*) from public.payments) as payments');
+ const duplicateLines=[1,2].map(()=>({catalog_item_id:stockItem,description:'Tracked product',quantity:2,unit_price_cents:10000}));
+ await assert.rejects(stockSale(sellerA,1,randomUUID(),duplicateLines),/Insufficient stock/);
+ assert.deepEqual(await one('select (select count(*) from public.orders) as orders,(select count(*) from public.payments) as payments'),before);
+ await advance(sellerA,oid,'new','preparing');await advance(sellerA,oid,'preparing','ready');await advance(sellerA,oid,'ready','delivered');
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,3);
+ assert.equal((await as(sellerA,"select * from public.stock_movements where order_id=$1",[oid])).rows.length,1);
+});
+test('last available unit cannot be sold twice; low stock totals reflect the ledger',async()=>{
+ await stockSale(sellerA,2);
+ const stats=(await as(sellerA,'select public.inventory_summary() as data')).rows[0].data;
+ assert.equal(stats.units,1);assert.equal(stats.low_stock,1);assert.equal(stats.out_of_stock,0);
+ await stockSale(sellerA,1);
+ await assert.rejects(stockSale(sellerA,1),/Insufficient stock/);
+ assert.equal((await as(sellerA,'select public.inventory_summary() as data')).rows[0].data.out_of_stock,1);
+ const sum=Number((await one('select sum(quantity_delta) as n from public.stock_movements where item_id=$1',[stockItem])).n);
+ assert.equal(sum,0);
+});
+test('legacy endpoints cannot bypass inventory; custom/service lines remain untracked',async()=>{
+ await assert.rejects(create(sellerA),/permission denied/);
+ await assert.rejects(linked(sellerA),/permission denied/);
+ await assert.rejects(createDue(sellerA,randomUUID()),/permission denied/);
+ await assert.rejects(saveItem(sellerA),/permission denied/);
+ await stockSale(sellerA,1,randomUUID(),[{description:'Custom service',quantity:1,unit_price_cents:10000}]);
+ assert.equal((await one('select stock_on_hand from public.catalog_items where id=$1',[stockItem])).stock_on_hand,0);
+});
+test('inventory respects expiry/suspension and preserves read access when expired',async()=>{
+ await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+ await assert.rejects(stockAdjust(sellerA,5),/subscription is inactive/);
+ await assert.rejects(stockSale(sellerA),/subscription is inactive/);
+ assert.ok((await as(sellerA,'select public.inventory_summary() as data')).rows[0].data);
+ await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);
+ assert.equal((await as(sellerA,'select * from public.stock_movements')).rows.length,0);
+ await assert.rejects(as(sellerA,'select public.inventory_summary()'),/access unavailable/);
+ await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
+});

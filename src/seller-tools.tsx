@@ -6,7 +6,7 @@ import { Empty, Loading, Modal, Notice, Pagination, Status } from './ui';
 import './seller-tools.css';
 
 type Kind = 'customers' | 'catalog_items';
-type RecordRow = { id: string; name: string; phone: string; address: string; kind: 'product' | 'service'; price_cents: number; archived: boolean; version: number };
+type RecordRow = { track_stock: boolean; stock_on_hand: number; low_stock_threshold: number; id: string; name: string; phone: string; address: string; kind: 'product' | 'service'; price_cents: number; archived: boolean; version: number };
 const titleFor = (kind: Kind) => kind === 'customers' ? 'Customers' : 'Products / Services';
 const safeSearch = (value: string) => value.replace(/[%_]/g, '').trim();
 const explain = (error: unknown) => {
@@ -54,19 +54,22 @@ export function Directory({ kind }: { kind: Kind }) {
 
 function RecordEditor({ kind, record, close, saved }: { kind: Kind; record: RecordRow | null; close: () => void; saved: () => void }) {
   const [id] = useState(record?.id ?? crypto.randomUUID());
+  const [itemKind, setItemKind] = useState(record?.kind ?? 'product');
+  const [tracking, setTracking] = useState(record?.track_stock ?? false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError('');
     try {
       const common = { p_id: id, p_version: record?.version ?? 0, p_name: String(f.get('name')).trim(), p_archived: f.get('archived') === 'on' };
       if (kind === 'customers') await rpc('save_customer', { ...common, p_phone: String(f.get('phone')).trim(), p_address: String(f.get('address')).trim() });
-      else await rpc('save_catalog_item', { ...common, p_kind: String(f.get('kind')), p_price_cents: cents(String(f.get('price'))) });
+      else await rpc('save_catalog_item_v2', { ...common, p_track_stock: itemKind === 'product' && tracking, p_low_stock_threshold: Number(f.get('threshold') || 5), p_kind: itemKind, p_price_cents: cents(String(f.get('price'))) });
       saved();
     } catch (e) { setError(explain(e)); } finally { setBusy(false); }
   }
   return <Modal title={`${record ? 'Edit' : 'Add'} ${kind === 'customers' ? 'customer' : 'product / service'}`} close={busy ? () => {} : close}>{error && <Notice>{error}</Notice>}<form onSubmit={submit}><fieldset disabled={busy}>
     <label>Name<input name="name" defaultValue={record?.name} required maxLength={kind === 'customers' ? 160 : 200} autoFocus /></label>
-    {kind === 'customers' ? <><label>Phone <span className="optional">optional</span><input name="phone" type="tel" maxLength={40} defaultValue={record?.phone} /></label><label>Address <span className="optional">optional</span><textarea name="address" rows={3} maxLength={1000} defaultValue={record?.address} /></label></> : <div className="form-grid"><label>Type<select name="kind" defaultValue={record?.kind ?? 'product'}><option value="product">Product</option><option value="service">Service</option></select></label><label>Price · LKR<input name="price" type="number" min="0.01" max="100000000" step="0.01" defaultValue={record ? (record.price_cents / 100).toFixed(2) : ''} required /></label></div>}
+    {kind === 'customers' ? <><label>Phone <span className="optional">optional</span><input name="phone" type="tel" maxLength={40} defaultValue={record?.phone} /></label><label>Address <span className="optional">optional</span><textarea name="address" rows={3} maxLength={1000} defaultValue={record?.address} /></label></> : <div className="form-grid"><label>Type<select name="kind" value={itemKind} onChange={e => { setItemKind(e.target.value as 'product' | 'service'); if (e.target.value === 'service') setTracking(false); }} disabled={record?.track_stock}><option value="product">Product</option><option value="service">Service</option></select></label><label>Price · LKR<input name="price" type="number" min="0.01" max="100000000" step="0.01" defaultValue={record ? (record.price_cents / 100).toFixed(2) : ''} required /></label></div>}
+    {kind === "catalog_items" && itemKind === "product" && <><label className="checkbox"><input type="checkbox" checked={tracking} disabled={record?.track_stock} onChange={e => setTracking(e.target.checked)} />Track inventory for this product</label>{tracking && <label>Low-stock alert level<input name="threshold" type="number" min="0" max="100000000" step="1" defaultValue={record?.low_stock_threshold ?? 5} required /></label>}<p className="muted">After saving, open Inventory to add opening stock. Once enabled, tracking stays on to preserve the stock ledger.</p></>}
     {record && <><label className="checkbox"><input name="archived" type="checkbox" defaultChecked={record.archived} />Archive this record</label><p className="muted">Archived records cannot be selected for new orders. Existing orders stay unchanged. Uncheck to restore.</p></>}
     <div className="form-actions"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
   </fieldset></form></Modal>;
@@ -85,7 +88,7 @@ export function RecordPicker({ kind, onSelect }: { kind: Kind; onSelect: (row: R
     const timer = window.setTimeout(() => { let request = db!.from(kind).select('*', { count: 'exact' }).eq('archived', false).order('name').order('id').range(page * 20, page * 20 + 19); if (query) request = request.ilike('name', `%${safeSearch(query)}%`); void request.then(r => { if (!alive) return; if (r.error) setError(explain(r.error)); else { setRows(r.data); setCount(r.count ?? 0); } setLoading(false); }); }, 200);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [kind, open, query, page]);
-  return <div className="record-picker"><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Search size={16} />{kind === 'customers' ? 'Choose saved customer' : 'Add from products / services'}</button>{open && <div className="picker-results"><input aria-label={`Search ${titleFor(kind)}`} placeholder="Search by name…" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />{error && <Notice>{error}</Notice>}{loading ? <p role="status">Searching…</p> : rows.length ? <>{rows.map(row => <button className="picker-option" key={row.id} type="button" onClick={() => { onSelect(row); setOpen(false); }}><span>{row.name}<small>{kind === 'customers' ? row.phone : row.kind}</small></span>{kind === 'catalog_items' && <strong>{money(row.price_cents)}</strong>}</button>)}<div className="picker-pages"><button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span>{page + 1} / {Math.max(1, Math.ceil(count / 20))}</span><button type="button" disabled={(page + 1) * 20 >= count} onClick={() => setPage(page + 1)}>Next</button></div></> : <p className="muted">No matching records. Add records from {titleFor(kind)}, or enter a custom order below.</p>}</div>}</div>;
+  return <div className="record-picker"><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Search size={16} />{kind === 'customers' ? 'Choose saved customer' : 'Add from products / services'}</button>{open && <div className="picker-results"><input aria-label={`Search ${titleFor(kind)}`} placeholder="Search by name…" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />{error && <Notice>{error}</Notice>}{loading ? <p role="status">Searching…</p> : rows.length ? <>{rows.map(row => <button className="picker-option" key={row.id} type="button" disabled={kind === "catalog_items" && row.track_stock && row.stock_on_hand === 0} onClick={() => { onSelect(row); setOpen(false); }}><span>{row.name}<small>{kind === 'customers' ? row.phone : `${row.kind}${row.track_stock ? ' ? ' + row.stock_on_hand + ' available' : ' ? stock not tracked'}`}</small></span>{kind === 'catalog_items' && <strong>{money(row.price_cents)}</strong>}</button>)}<div className="picker-pages"><button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span>{page + 1} / {Math.max(1, Math.ceil(count / 20))}</span><button type="button" disabled={(page + 1) * 20 >= count} onClick={() => setPage(page + 1)}>Next</button></div></> : <p className="muted">No matching records. Add records from {titleFor(kind)}, or enter a custom order below.</p>}</div>}</div>;
 }
 
 const steps = ['new', 'preparing', 'ready', 'delivered'];
