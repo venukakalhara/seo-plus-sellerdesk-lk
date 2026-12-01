@@ -27,7 +27,7 @@ export async function rpc<T>(name: string, args: Record<string, unknown> = {}): 
 }
 export type Profile = { id: string; role: 'admin' | 'seller' };
 export type Shop = { id: string; owner_id: string; name: string; reference: string; email: string; suspended: boolean; paid_until: string | null; monthly_fee_cents: number; created_at: string };
-export type Order = { id: string; shop_id: string; customer_name: string; customer_phone: string; total_cents: number; paid_cents: number; note: string; created_at: string; request_id: string };
+export type Order = { due_date?: string | null; customer_id?: string | null; customer_address?: string; fulfilment_status?: string; id: string; shop_id: string; customer_name: string; customer_phone: string; total_cents: number; paid_cents: number; note: string; created_at: string; request_id: string };
 export type Payment = { id: string; amount_cents: number; method: string; reference: string; created_at: string };
 export type SubscriptionPayment = Payment & { shop_id: string; months: number; paid_until: string };
 export const access = (shop: Shop) => shop.suspended ? 'Suspended' : shop.paid_until && new Date(shop.paid_until) > new Date() ? 'Active' : 'Expired';

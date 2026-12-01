@@ -142,3 +142,148 @@ test('anonymous users have no ledger access or execution privileges', async () =
   await assert.rejects(pg.query('select public.seller_summary()'), /permission denied/);
   await pg.exec('rollback;');
 });
+
+const customerA = randomUUID(), itemA = randomUUID();
+let linkedOrder;
+const saveCustomer = (user, id = customerA, version = 0, name = 'Customer A', archived = false) => as(user,
+  "select public.save_customer($1,$2,$3,'0770000000','Colombo',$4) as id",[id,version,name,archived]);
+const saveItem = (user, id = itemA, version = 0, price = 500000, archived = false) => as(user,
+  "select public.save_catalog_item($1,$2,'Service A','service',$3,$4) as id",[id,version,price,archived]);
+const linked = (user, request = randomUUID(), customer = customerA, item = itemA) => as(user,
+  "select public.create_order_v2($1,$2,'Ignored snapshot','', '',$3::jsonb,200000,'cash') as id",
+  [request,customer,JSON.stringify([{catalog_item_id:item,description:'Agreed service',quantity:1,unit_price_cents:500000}])]);
+const advance = (user, order, expected, status, request = randomUUID()) => as(user,
+  'select public.advance_order_status($1,$2,$3,$4) as status',[order,expected,status,request]);
+
+test('stage 2 migration preserves existing orders and payments', async () => {
+  const before = await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]);
+  await pg.exec(await readFile(new URL('../supabase/migrations/202611300002_seller_tools.sql', import.meta.url),'utf8'));
+  const after = await one('select total_cents,paid_cents,fulfilment_status,customer_id from public.orders where id=$1',[orderA]);
+  assert.equal(after.total_cents,before.total_cents); assert.equal(after.paid_cents,before.paid_cents);
+  assert.equal(after.fulfilment_status,'new'); assert.equal(after.customer_id,null);
+});
+test('customer/catalogue saves retry safely, validate values and enforce tenant isolation', async () => {
+  await saveCustomer(sellerA); await saveItem(sellerA);
+  await saveCustomer(sellerA); await saveItem(sellerA);
+  assert.equal(Number((await one('select count(*) as n from public.customers')).n),1);
+  assert.equal(Number((await one('select count(*) as n from public.catalog_items')).n),1);
+  for(const table of ['customers','catalog_items']) {
+    assert.equal((await as(sellerB,`select * from public.${table}`)).rows.length,0);
+    assert.equal((await as(admin,`select * from public.${table}`)).rows.length,0);
+    await assert.rejects(as(sellerA,`delete from public.${table}`),/permission denied/);
+  }
+  await assert.rejects(saveCustomer(sellerB),/Customer not found/);
+  await assert.rejects(saveItem(sellerB),/Item not found/);
+  await assert.rejects(saveCustomer(sellerA,randomUUID(),0,'   '),/check constraint/);
+  await assert.rejects(saveItem(sellerA,randomUUID(),0,0),/check constraint/);
+  await saveCustomer(sellerA,customerA,1,'Customer renamed');
+  await assert.rejects(saveCustomer(sellerA,customerA,1,'Stale overwrite'),/Customer changed/);
+});
+test('linked order snapshots contact and prices; retries survive later directory changes', async () => {
+  const request = randomUUID();
+  linkedOrder=(await linked(sellerA,request)).rows[0].id;
+  await saveCustomer(sellerA,customerA,2,'New name');
+  await saveItem(sellerA,itemA,1,700000);
+  const o=await one('select * from public.orders where id=$1',[linkedOrder]);
+  assert.equal(o.customer_name,'Customer renamed');assert.equal(o.customer_address,'Colombo');assert.equal(o.customer_id,customerA);
+  assert.equal(Number(o.total_cents),500000);assert.equal(Number(o.paid_cents),200000);
+  const line=await one('select * from public.order_lines where order_id=$1',[linkedOrder]);
+  assert.equal(line.catalog_item_id,itemA);assert.equal(Number(line.unit_price_cents),500000);
+  assert.equal((await linked(sellerA,request)).rows[0].id,linkedOrder);
+  await assert.rejects(linked(sellerA,request,null),/already saved another order/);
+  await assert.rejects(linked(sellerB),/Customer is unavailable/);
+  await assert.rejects(linked(sellerB,randomUUID(),null),/Catalogue item is unavailable/);
+});
+test('archiving preserves history and blocks selection; restoration re-enables it', async () => {
+  await saveCustomer(sellerA,customerA,3,'New name',true);
+  await assert.rejects(linked(sellerA),/Customer is unavailable/);
+  assert.equal((await as(sellerA,'select * from public.orders where customer_id=$1',[customerA])).rows.length,1);
+  await saveCustomer(sellerA,customerA,4,'New name',false);
+  await saveItem(sellerA,itemA,2,700000,true);
+  await assert.rejects(linked(sellerA),/Catalogue item is unavailable/);
+  await saveItem(sellerA,itemA,3,700000,false);
+  assert.equal((await as(sellerA,'select * from public.catalog_items where id=$1',[itemA])).rows[0].archived,false);
+});
+test('status transitions are sequential, auditable, idempotent and independent of payments', async () => {
+  const request=randomUUID();
+  await assert.rejects(advance(sellerB,linkedOrder,'new','preparing'),/Order not found/);
+  await assert.rejects(advance(sellerA,linkedOrder,'new','delivered'),/Invalid status transition/);
+  await advance(sellerA,linkedOrder,'new','preparing',request);
+  await advance(sellerA,linkedOrder,'new','preparing',request);
+  await assert.rejects(advance(sellerA,linkedOrder,'new','ready',request),/already used/);
+  await assert.rejects(advance(sellerA,linkedOrder,'new','preparing'),/status changed/);
+  await advance(sellerA,linkedOrder,'preparing','ready');
+  await advance(sellerA,linkedOrder,'ready','delivered');
+  await assert.rejects(advance(sellerA,linkedOrder,'delivered','new'),/Invalid status transition/);
+  const o=await one('select * from public.orders where id=$1',[linkedOrder]);
+  assert.equal(o.fulfilment_status,'delivered');assert.equal(Number(o.paid_cents),200000);
+  assert.equal((await as(sellerA,'select * from public.order_status_events where order_id=$1',[linkedOrder])).rows.length,3);
+  assert.equal((await as(sellerB,'select * from public.order_status_events')).rows.length,0);
+});
+test('new features respect expiry and suspension in every write path', async () => {
+  await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+  for(const action of [()=>saveCustomer(sellerA),()=>saveItem(sellerA),()=>linked(sellerA),()=>advance(sellerA,orderA,'new','preparing')]) await assert.rejects(action(),/subscription is inactive/);
+  assert.equal((await as(sellerA,'select * from public.customers')).rows.length,1);
+  await renew(admin,shopA);
+  await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);
+  for(const table of ['customers','catalog_items','order_status_events']) assert.equal((await as(sellerA,`select * from public.${table}`)).rows.length,0);
+  await assert.rejects(saveCustomer(sellerA),/subscription is inactive/);
+  await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);
+});
+
+let dueOrder; const dueRequest = randomUUID(); let sriLankaToday;
+const createDue = (user, request = dueRequest, due = sriLankaToday) => as(user,
+ "select public.create_order_v3($1,null,'Due Customer','','INTERNAL PRIVATE NOTE',$2::jsonb,200000,'cash',$3::date) as id",
+ [request,JSON.stringify(lines),due]);
+const changeDue = (user, order, expected, due, request = randomUUID()) => as(user,
+ 'select public.set_order_due_date($1,$2::date,$3::date,$4)',[order,expected,due,request]);
+
+test('stage 3 migration preserves balances; due creation is atomic and retry-safe',async()=>{
+ const before=await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]);
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612010003_due_dates_documents.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await one('select total_cents,paid_cents from public.orders where id=$1',[orderA]),before);
+ sriLankaToday=(await one("select to_char(now() at time zone 'Asia/Colombo','YYYY-MM-DD') as d")).d;
+ dueOrder=(await createDue(sellerA)).rows[0].id;
+ assert.equal((await createDue(sellerA)).rows[0].id,dueOrder);
+ await assert.rejects(createDue(sellerA,dueRequest,null),/another due date/);
+ const n=Number((await one('select count(*) as n from public.orders')).n);
+ await assert.rejects(createDue(sellerA,randomUUID(),'1999-01-01'),/check constraint/);
+ assert.equal(Number((await one('select count(*) as n from public.orders')).n),n);
+});
+test('due-date summary uses Sri Lanka calendar and excludes delivered work',async()=>{
+ await createDue(sellerA,randomUUID(),'2000-01-01');
+ const summary=(await as(sellerA,'select public.seller_summary_v3() as data')).rows[0].data;
+ assert.equal(summary.today_date,sriLankaToday);assert.equal(summary.due_today,1);assert.equal(summary.overdue,1);
+ await advance(sellerA,dueOrder,'new','preparing');await advance(sellerA,dueOrder,'preparing','ready');await advance(sellerA,dueOrder,'ready','delivered');
+ assert.equal((await as(sellerA,'select public.seller_summary_v3() as data')).rows[0].data.due_today,0);
+ await assert.rejects(changeDue(sellerA,dueOrder,sriLankaToday,null),/cannot be rescheduled/);
+});
+test('rescheduling is audited, retry-safe, prevents stale changes and cannot cross tenants',async()=>{
+ const id=(await createDue(sellerA,randomUUID(),null)).rows[0].id,request=randomUUID();
+ await assert.rejects(changeDue(sellerB,id,null,sriLankaToday),/Order not found/);
+ await changeDue(sellerA,id,null,sriLankaToday,request);await changeDue(sellerA,id,null,sriLankaToday,request);
+ assert.equal((await as(sellerA,'select * from public.order_due_events where order_id=$1',[id])).rows.length,1);
+ await assert.rejects(changeDue(sellerA,id,null,null,request),/already used/);
+ await assert.rejects(changeDue(sellerA,id,null,null),/Due date changed/);
+ await changeDue(sellerA,id,sriLankaToday,null);
+ assert.equal((await one('select due_date from public.orders where id=$1',[id])).due_date,null);
+ assert.equal((await as(sellerB,'select * from public.order_due_events')).rows.length,0);
+});
+test('document snapshot contains exact financials, excludes private notes and checks receipt ownership',async()=>{
+ const receipt=(await one('select id from public.payments where order_id=$1',[dueOrder])).id;
+ const doc=(await as(sellerA,'select public.order_document($1,$2) as data',[dueOrder,receipt])).rows[0].data;
+ assert.equal(doc.order.total_cents,500000);assert.equal(doc.order.paid_cents,200000);assert.equal(doc.receipt.amount_cents,200000);
+ assert.equal(doc.lines.length,1);assert.equal(doc.order.note,undefined);assert.equal(doc.order.request_payload,undefined);
+ await assert.rejects(as(sellerB,'select public.order_document($1,null)',[dueOrder]),/Order not found/);
+ await assert.rejects(as(admin,'select public.order_document($1,null)',[dueOrder]),/Order not found/);
+ await assert.rejects(as(sellerA,'select public.order_document($1,$2)',[orderA,receipt]),/Payment not found/);
+});
+test('expiry permits documents but not scheduling; suspension blocks documents',async()=>{
+ await pg.query("update public.shops set paid_until=now()-interval '1 day' where id=$1",[shopA]);
+ assert.ok((await as(sellerA,'select public.order_document($1,null) as data',[dueOrder])).rows[0].data.order.id);
+ await assert.rejects(changeDue(sellerA,orderA,null,sriLankaToday),/subscription is inactive/);
+ await assert.rejects(createDue(sellerA,randomUUID()),/subscription is inactive/);
+ await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);
+ await assert.rejects(as(sellerA,'select public.order_document($1,null)',[dueOrder]),/Order not found/);
+ await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
+});

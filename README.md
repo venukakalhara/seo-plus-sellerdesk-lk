@@ -2,13 +2,45 @@
 
 A mobile-first subscription workspace for Sri Lankan business owners, using React, strict TypeScript, Vite, Supabase Auth and PostgreSQL.
 
-## Current stage
+## Stage 3: due dates and PDF documents
+
+For the existing project, run only `supabase/migrations/202612010003_due_dates_documents.sql` in SQL Editor once, after stage 2. Existing orders retain their balances and start without a due date.
+
+- New order has an optional fulfilment due date. View order allows editing/removing it while the subscription is active and the order is not delivered. Updates have stale-edit protection and an immutable `order_due_events` audit trail.
+- Dashboard Due today / Overdue buttons filter undelivered orders. Counts use the database's current Asia/Colombo date; these are in-app reminders, not automated emails or notifications. Refresh the page to update counts/date after leaving it open overnight.
+- View order → Invoice PDF opens a printable document. Each recorded payment has its own Receipt PDF button. In that window choose **Print / Save as PDF**, then **Save as PDF** in the browser's destination selector. Disable the browser's optional headers/footers for a clean export.
+- Documents are generated from one authorised database snapshot. The invoice includes saved items, agreed prices, customer details, due date and current balances. A receipt acknowledges only its selected payment, with current order balances explicitly dated. Private order notes are excluded. These are not tax invoices; no VAT/tax calculation is implemented.
+- Expired sellers can export existing records; suspended sellers cannot. PDF generation requires a fresh successful backend read. Allow pop-ups for the app if your browser blocks the document window.
+- Browser printing uses installed fonts, including Sinhala/Tamil-capable fonts when available. Verify the exported document on the target device before sending it to a customer.
+
+Acceptance: create an order due today, confirm its reminder, reschedule into the past, then deliver it and confirm it leaves overdue reminders. Export an invoice and a partial-payment receipt; verify their amounts, long descriptions, page breaks and customer text. Automated checks cover 24 scenarios including migration preservation, due-date access, atomic documents and HTML escaping. Remote migration/application and customer-device PDF output need verification after applying the SQL.
+
+## Stage 2 update: customers, catalogue and fulfilment
+
+Implemented: customer name/phone/address with linked order history; products/services with saved prices; search and pagination; editing, archive and restore; selection from saved records in New order; fulfilment status and status history. Order/customer snapshots preserve earlier agreements when directory records change. Payment status stays independent from fulfilment.
+
+For the existing project, run **only** `supabase/migrations/202611300002_seller_tools.sql` once in Supabase SQL Editor. Do not rerun the core migration or bootstrap admin script. This additive migration preserves existing orders/payments, giving older orders status `new` without automatically linking customers. If the project is new, apply both migrations in filename order.
+
+After the migration, refresh the frontend and test:
+
+1. Add a customer in Customers; add a product and a service in Products / Services.
+2. Create an order using Choose saved customer and Add from products / services. Custom lines and walk-in customers remain available.
+3. Change the catalogue price and customer's contact information. Existing order prices/contact snapshots must stay unchanged. Customer order history lists only explicitly linked orders.
+4. In View order, advance New → Preparing → Ready → Delivered. Check Status history and filter the order list by fulfilment. Outstanding amounts must not change.
+5. Archive a directory record in Edit. It remains in archived records and old orders, but disappears from new-order choices. Uncheck Archive to restore it.
+6. Verify Seller B cannot see or mutate A's directory, linked orders or status history. Expiry allows reads only; suspension blocks business reads and writes.
+
+Status progression is forward-only in this stage. Cancellation, returns and status corrections need dedicated audited workflows in a later stage. Customer history does not guess associations by matching names or phone numbers. Catalogue prices are defaults; sellers may agree a different snapshotted price on each new order. No inventory/stock behavior is implied.
+
+Checks: 17 PostgreSQL tests pass, including the original payment/subscription regression suite. Build includes strict TypeScript checks. Remote stage-2 migration and browser acceptance require the SQL update above; no privileged database credential is stored in the frontend.
+
+## Stage 1 background
 
 Stage 1 is implemented in source: separate admin/seller portals, invitation/password flows, subscription activation/renewal/suspension, multi-item orders, advances, partial payments, order search/pagination, and account-level totals. Money is stored as integer cents. Dates use Asia/Colombo.
 
-**A Supabase project has not been connected. This is not a live service yet.** Without configuration, sign-in is disabled and setup instructions appear. There is no demo login or localStorage business database. Supabase can persist its authentication session in browser storage; business records live only in PostgreSQL.
+The user connected Supabase and confirmed admin/seller login, invitations, subscription activation, order creation, partial payments and persistence across browser sessions. The frontend has not been publicly deployed. Without configuration, sign-in is disabled and setup instructions appear. There is no demo login or localStorage business database. Supabase can persist its authentication session in browser storage; business records live only in PostgreSQL.
 
-Next stages: catalogue/customers, stock reservations, fulfilment/bookings/delivery, cancellation/returns, COD reconciliation, expenses and date-filtered reports. These are not implemented in this stage. Do not use this stage for live trading until backend acceptance checks pass and the required business workflows are complete.
+Remaining stages: stock reservations, bookings/delivery details, cancellation/returns, COD reconciliation, expenses and date-filtered reports. Do not use the app for live trading until backend acceptance checks pass and the required business workflows are complete.
 
 ## 1. Run on this computer
 

@@ -160,3 +160,4 @@ vite.config.ts.timestamp-*
 supabase/.temp/
 supabase/.branches/
 backups/
+tmp/pdfs/
