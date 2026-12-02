@@ -44,7 +44,7 @@ export function App() {
 function Brand() { return <div className="brand"><div className="brand-icon"><Store size={23} /></div><div>SellerDesk <span>LK</span><small>BY SEO PLUS</small></div></div>; }
 
 
-function Setup() { return <Notice>Workspace connection pending. Add your Supabase project URL and public key to <code>.env.local</code>, apply the database migration, then restart the app. Follow the setup steps in README.md.</Notice>; }
+function Setup() { return <Notice>{import.meta.env.DEV?<>Workspace connection pending. Set your Supabase project URL and public key in <code>.env.local</code>, then restart the app.</>:<>Sign-in is temporarily unavailable because the service connection is not configured. Contact SEO PLUS to restore access.</>}</Notice>; }
 function Guard({ role }: { role: Profile['role'] }) {
   const auth = useContext(Auth);
   if (auth.loading) return <Loading />;

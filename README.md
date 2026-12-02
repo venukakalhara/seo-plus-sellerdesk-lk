@@ -253,3 +253,17 @@ Automated tests cover migration, private-bucket configuration, SQL/RLS isolation
 Live acceptance after migrations: sign in as an active seller ? complete setup ? upload a small logo ? save ? navigate to dashboard ? reopen settings ? replace/remove/save logo ? export invoice/receipt and inspect details. Try another seller and confirm isolation. Also try a file above 2 MB, an unsupported file, an invalid phone/email, and a stale settings tab. Verify old order totals and the login email remain unchanged.
 
 Storage design references: [Supabase private buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals), [bucket limits](https://supabase.com/docs/guides/storage/buckets/creating-buckets), [Storage access control](https://supabase.com/docs/guides/storage/security/access-control).
+
+## Vercel: sign-in says connection pending
+
+The frontend embeds Supabase configuration during the Vite build. `.env.local` is ignored by Git and is not supplied to Vercel by a GitHub push.
+
+1. Vercel ? project ? Settings ? Environment Variables.
+2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, copying their values from your local `.env.local` or the matching Supabase project's public connection settings. `VITE_SUPABASE_PUBLISHABLE_KEY` is also accepted; if both key names are set, the publishable alias takes precedence.
+3. Apply to Production and to Preview if using preview deployments. Use only the publishable/anon key, never a service-role/secret key. Keep `.env.local` out of Git.
+4. Save, then Deployments ? redeploy the production deployment. Environment changes do not modify already-built JavaScript. For these code changes to reach Vercel, push the updated source to its linked repository/branch first.
+5. Open the new deployment and confirm the connection warning disappears and sign-in is enabled. Supabase Auth redirect settings must also include the deployed origin for invitation/password-recovery links.
+
+Production builds now reject missing/placeholder configuration, invalid URLs and privileged keys. Configuration values are never printed by this validation. The hosted sign-in message is customer-facing; development retains local setup guidance.
+
+Reference: [Vercel environment-variable management and redeployment](https://vercel.com/docs/environment-variables/managing-environment-variables).

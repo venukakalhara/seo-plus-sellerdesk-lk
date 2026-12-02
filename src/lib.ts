@@ -1,8 +1,8 @@
+import {supabaseConfig} from './supabase-config.mjs';
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-export const configured = Boolean(url && key && !url.includes('YOUR_PROJECT'));
+const {url,key,configured:ready}=supabaseConfig(import.meta.env);
+export const configured=ready;
 export const db = configured ? createClient(url, key) : null;
 export const money = (cents: number) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR' }).format(cents / 100);
 export const date = (value: string | null) => value ? new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeZone: 'Asia/Colombo' }).format(new Date(value)) : 'Not activated';
