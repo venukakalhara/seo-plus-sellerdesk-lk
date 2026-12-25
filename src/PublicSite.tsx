@@ -1,3 +1,4 @@
+import { db } from './lib';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
@@ -22,63 +23,78 @@ import './public-site.css';
 const email = 'seoplus.esolutions.official@gmail.com';
 const whatsapp = 'https://wa.me/94775703481?text=';
 
-function InviteRequest({ t, message }: { t: (en: string, si: string) => string; message: string }) {
-  const [opened, setOpened] = useState(false);
+function InviteRequest({ t }: { t: (en: string, si: string) => string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'failed'>('idle');
+  if (state === 'sent')
+    return (
+      <div className="ps-request" role="status">
+        <h3>{t('Request submitted', 'ඉල්ලීම යැව්වා')}</h3>
+        <p>
+          {t(
+            'SEO PLUS reviews new requests before sending an invitation by email. If you already have an account, log in below.',
+            'SEO PLUS කණ්ඩායම අලුත් ඉල්ලීම් පරීක්ෂා කර ඊමේල් මගින් ආරාධනා එවයි. ගිණුමක් දැනටමත් තිබේ නම් පහතින් පිවිසෙන්න.',
+          )}
+        </p>
+      </div>
+    );
   return (
     <form
       id="seller-request"
       className="ps-request"
-      onChange={() => setOpened(false)}
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
+        if (state === 'busy') return;
         const data = new FormData(event.currentTarget);
-        const body = encodeURIComponent(
-          [
-            message,
-            '',
-            t('Business', 'ව්‍යාපාරය') + ' – ' + String(data.get('business')).trim(),
-            'Email – ' + String(data.get('email')).trim(),
-          ].join('\n'),
-        );
-        const byEmail = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'email';
-        setOpened(true);
-        if (byEmail)
-          window.location.href = 'mailto:' + email + '?subject=SellerDesk%20LK%20invitation&body=' + body;
-        else window.open(whatsapp + body, '_blank', 'noopener,noreferrer');
+        const name = String(data.get('business')).trim(),
+          address = String(data.get('email')).trim().toLowerCase();
+        setState('busy');
+        try {
+          if (!db) throw new Error();
+          const { error } = await db.from('seller_requests').insert({ name, email: address });
+          setState(error ? 'failed' : 'sent');
+        } catch {
+          setState('failed');
+        }
       }}
     >
       <label>
         {t('Business name', 'ව්‍යාපාරයේ නම')}
-        <input name="business" autoComplete="organization" required pattern=".*\S.*" maxLength={120} />
+        <input
+          name="business"
+          autoComplete="organization"
+          required
+          pattern=".*\S.*"
+          maxLength={120}
+          disabled={state === 'busy'}
+        />
       </label>
       <label>
         {t('Email for your invitation', 'ආරාධනාව ලැබිය යුතු ඊමේල් ලිපිනය')}
-        <input type="email" name="email" autoComplete="email" maxLength={254} required />
+        <input
+          type="email"
+          name="email"
+          required
+          pattern=".+@.+\..+"
+          autoComplete="email"
+          maxLength={254}
+          disabled={state === 'busy'}
+        />
       </label>
-      <div className="ps-row">
-        <button type="submit" className="ps-btn" value="whatsapp">
-          <MessageCircle size={18} />
-          {t('Continue to WhatsApp', 'WhatsApp වෙත යන්න')}
-        </button>
-        <button type="submit" className="ps-btn ps-outline" value="email">
-          {t('Use email', 'ඊමේල් භාවිත කරන්න')}
-        </button>
-      </div>
-      <p role="status">
-        {opened
-          ? t(
-              'Press Send in the app to finish your request. If nothing opened, call 077 570 3481.',
-              'ඉල්ලීම යැවීමට විවෘත වූ යෙදුමේ Send ඔබන්න. යෙදුම විවෘත නොවුණොත් 077 570 3481 අමතන්න.',
-            )
-          : t(
-              'Review the message and press Send in WhatsApp or your email app. SEO PLUS will arrange your invitation.',
-              'WhatsApp හෝ ඊමේල් යෙදුමේ පණිවිඩය පරීක්ෂා කර Send ඔබන්න. SEO PLUS වෙතින් ඔබට ආරාධනාව ලැබේ.',
-            )}
-      </p>
+      <button type="submit" className="ps-btn" disabled={state === 'busy'}>
+        {state === 'busy' ? t('Submitting…', 'යවමින්…') : t('Submit request', 'ඉල්ලීම යවන්න')}
+        <ArrowRight size={18} />
+      </button>
+      {state === 'failed' && (
+        <p role="alert">
+          {t(
+            'Could not submit. Please retry or call 077 570 3481.',
+            'යැවීමට නොහැකි වුණා. නැවත උත්සාහ කරන්න හෝ 077 570 3481 අමතන්න.',
+          )}
+        </p>
+      )}
     </form>
   );
 }
-
 export function PublicSite({ workspace }: { workspace?: string }) {
   const { pathname } = useLocation();
   const [si, language] = useState(() => localStorage.getItem('site-language') === 'si');
@@ -180,15 +196,10 @@ export function PublicSite({ workspace }: { workspace?: string }) {
   ];
   const demo = t('Request a demo', 'ඩෙමෝ එකක් ඉල්ලන්න');
   const join = t('Sign up', 'ලියාපදිංචි වන්න');
-  const message = signup
-    ? t(
-        'Hi SEO PLUS, I would like a SellerDesk LK invitation for my business. Please send the monthly price and setup details.',
-        'ආයුබෝවන්! මගේ ව්‍යාපාරයට SellerDesk LK ගිණුමක් අවශ්‍යයි. මාසික ගාස්තුව සහ ලියාපදිංචි වන ආකාරය එවන්න.',
-      )
-    : t(
-        'Hi SEO PLUS, can I see a SellerDesk LK demo and get the monthly price?',
-        'ආයුබෝවන්! SellerDesk LK ඩෙමෝ එකක් බලන්න කැමතියි. මාසික ගාස්තුවත් දැනගන්න පුළුවන්ද?',
-      );
+  const message = t(
+    'Hi SEO PLUS, can I see a SellerDesk LK demo and get the monthly price?',
+    'ආයුබෝවන්! SellerDesk LK ඩෙමෝ එකක් බලන්න කැමතියි. මාසික ගාස්තුවත් දැනගන්න පුළුවන්ද?',
+  );
   const contact = (
     <a
       className="ps-btn"
@@ -405,7 +416,7 @@ export function PublicSite({ workspace }: { workspace?: string }) {
                           )}
                     </p>
                     {signup ? (
-                      <InviteRequest t={t} message={message} />
+                      <InviteRequest t={t} />
                     ) : (
                       <div className="ps-row">
                         {contact}

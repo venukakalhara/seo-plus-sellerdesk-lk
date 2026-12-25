@@ -569,3 +569,31 @@ test('expired profiles/logos are readable but cannot be changed; suspension bloc
  await as(admin,'select public.set_shop_suspended($1,true)',[shopA]);assert.equal((await as(sellerA,'select * from public.business_profiles')).rows.length,0);assert.equal((await as(sellerA,'select * from storage.objects')).rows.length,0);
  await as(admin,'select public.set_shop_suspended($1,false)',[shopA]);await renew(admin,shopA);
 });
+test('Signup requests are write-only for visitors, deduplicated and reviewed by admins',async()=>{
+  await pg.exec(await readFile(new URL('../supabase/migrations/202612250008_seller_requests.sql',import.meta.url),'utf8'));
+  async function visitor(sql){
+    await pg.exec('begin;set local role anon');
+    try {await pg.exec(sql);await pg.exec('commit')} catch(e){await pg.exec('rollback');throw e}
+  }
+  const insert="insert into public.seller_requests(name,email) values(' Test ',' Test@Example.test ')";
+  await visitor(insert);
+  await visitor(insert);
+  await assert.rejects(visitor("select * from public.seller_requests"));
+  await assert.rejects(visitor("insert into public.seller_requests(name,email,status) values('x','fake@test.lk','invited')"));
+  await assert.rejects(visitor("insert into public.seller_requests(name,email) values('x','bad')"));
+  const query="select * from public.seller_requests";
+  assert.equal((await as(sellerA,query)).rows.length,0);
+  assert.equal((await as(sellerA,"update public.seller_requests set status='dismissed' returning *")).rows.length,0);
+  const pending=(await as(admin,query)).rows;
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].email,'test@example.test');
+  assert.equal(pending[0].name,'Test');
+  await as(admin,"update public.seller_requests set status='dismissed'");
+  assert.equal((await as(admin,query)).rows[0].status,'dismissed');
+  await visitor("insert into public.seller_requests(name,email) values('Shop Z','z@example.test')");
+  const z=randomUUID();
+  await pg.query('insert into auth.users values($1)',[z]);
+  await pg.query("select public.provision_seller($1,$2,'Shop Z','z@example.test')",[admin,z]);
+  await visitor("insert into public.seller_requests(name,email) values('Shop Z','z@example.test')");
+  assert.deepEqual((await as(admin,query+" where email='z@example.test'")).rows.map(r=>r.status),['invited']);
+});
