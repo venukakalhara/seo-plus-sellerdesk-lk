@@ -618,3 +618,25 @@ test('POS defaults, admin-only configuration, stays and retry safety',async()=>{
  await stay('A1',randomUUID(),'2027-02-03','2027-02-04');
  assert.equal((await as(sellerA,"select * from public.orders where id=$1",[first])).rows.length,0);
 });
+
+test('quick bill records net cash once and supports reprinting without another sale', async () => {
+  const owner=randomUUID(), request=randomUUID();
+  await pg.query('insert into auth.users values($1)',[owner]);
+  const id=(await one("select public.provision_seller($1,$2,'Quick Bill','checkout@example.test') id",[admin,owner])).id;
+  const fee=(await one('select monthly_fee_cents fee from public.shops where id=$1',[id])).fee;
+  await renew(admin,id,randomUUID(),1,fee);
+  const sell=()=>as(owner,"select public.create_pos_order($1,null,'Walk-in','','',$2::jsonb,18000,'cash',null,2000,$3::jsonb) id",
+   [request,JSON.stringify([{catalog_item_id:null,description:'Lunch',quantity:2,unit_price_cents:10000}]),JSON.stringify({payment:'Cash',cashGiven:'LKR 200.00',cashChange:'LKR 20.00',tableNumber:'A7'})]);
+  await assert.rejects(sell(),/Open a cash drawer/);
+  await as(owner,"select public.manage_cash('open',0,'Checkout opening cash',null,$1)",[randomUUID()]);
+  const bill=(await sell()).rows[0].id;
+  assert.equal((await sell()).rows[0].id,bill);
+  for(let i=0;i<2;i++){
+    const doc=(await as(owner,'select public.order_document($1,null) doc',[bill])).rows[0].doc;
+    assert.equal(doc.order.total_cents,18000);
+    assert.equal(doc.order.paid_cents,18000);
+    assert.equal(doc.lines[0].quantity,2);
+  }
+  assert.equal((await as(owner,'select public.cash_summary() data')).rows[0].data.expected,18000);
+  assert.equal((await as(owner,'select * from public.orders')).rows.length,1);
+});

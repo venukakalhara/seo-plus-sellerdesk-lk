@@ -458,6 +458,13 @@ export function orderDetails(form: FormData) {
     throw new Error('Check-out must be after check-in.');
   return details;
 }
+export function jobFields(details: Record<string, string>) {
+  return Object.entries(modules)
+    .filter(([k]) => !['dining', 'delivery'].includes(k))
+    .flatMap(([, m]) => m.fields)
+    .filter(([key]) => details[key])
+    .map(([key, label]) => label + ' · ' + details[key]);
+}
 export function PosSummary({ order, compact = false }: { order: Order; compact?: boolean }) {
   const entries = Object.values(modules)
     .flatMap((m) => m.fields)
