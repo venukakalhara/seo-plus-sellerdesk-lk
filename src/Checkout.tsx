@@ -323,7 +323,7 @@ function Sale({
       }
       const details = orderDetails(form);
       if (received > 0) details.payment = method === 'cash' ? 'Cash' : 'Bank transfer';
-      if (change) {
+      if (method === 'cash' && received > 0) {
         details.cashGiven = money(received);
         details.cashChange = money(change);
       }
@@ -528,7 +528,11 @@ function Sale({
         {!cart.length && <p className="muted">Tap an item or scan its barcode to begin.</p>}
         <PosFields features={features} />
         <details className="pos-fields">
-          <summary>Customer, notes & due date</summary>
+          <summary>Customer, cashier, notes &amp; due date</summary>
+          <label>
+            Cashier name on bill
+            <input name="pos_cashier" maxLength={60} placeholder="Optional" />
+          </label>
           <label>
             Customer name
             <input name="buyer" maxLength={160} placeholder="Walk-in" />

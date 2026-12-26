@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Printer, Bluetooth } from 'lucide-react';
 import { connect, disconnect, preferences, connected, supports, type Mode, type Paper } from './print-device';
-import { printTicket, loadTicket, type Slip } from './receipt';
+import { sampleTicket, receiptHtml, printTicket, loadTicket, type Slip } from './receipt';
 import { Notice, Modal } from './ui';
 import { message } from './lib';
 
 export function PrinterPanel() {
+  const [language, setLanguage] = useState(localStorage.getItem('bill-language') || 'en');
+  const [preview, setPreview] = useState('');
   const [prefs, update] = useState(preferences);
   const { mode, paper } = prefs;
   const [busy, setBusy] = useState(false),
@@ -20,6 +22,7 @@ export function PrinterPanel() {
     return () => clearInterval(timer);
   }, [mode]);
   function save(m: Mode, p: Paper) {
+    setPreview('');
     setError('');
     setStatus('');
     if (m !== mode) void disconnect().catch((e) => setError(message(e)));
@@ -28,7 +31,7 @@ export function PrinterPanel() {
     update({ mode: m, paper: p });
     setDevice(connected(m));
   }
-  async function run(action: 'test' | 'connect' | 'disconnect') {
+  async function run(action: 'preview' | 'test' | 'connect' | 'disconnect') {
     setBusy(true);
     setError('');
     setStatus('');
@@ -40,15 +43,12 @@ export function PrinterPanel() {
         localStorage.setItem('printer-speed', String(speed));
       } else if (action === 'disconnect') await disconnect();
       else {
-        await printTicket({
-          rows: [
-            { text: 'SellerDesk LK', bold: true, center: true },
-            { text: 'TEST PRINT · ' + paper + (paper === 'A4' ? '' : ' mm'), center: true },
-            { text: 'මුද්‍රණ පරීක්ෂාව', center: true },
-            { text: '1 × Sample item   LKR 100.00' },
-            { text: 'No sale recorded', bold: true },
-          ],
-        });
+        const ticket = await sampleTicket();
+        if (action === 'preview') {
+          setPreview(receiptHtml(ticket, paper));
+          return;
+        }
+        await printTicket(ticket);
         setStatus(mode === 'system' ? 'Print dialog requested.' : 'Test sent. Check the printed paper.');
       }
     } catch (e) {
@@ -82,7 +82,25 @@ export function PrinterPanel() {
             {mode === 'system' && <option>A4</option>}
           </select>
         </label>
+        <label>
+          Bill language
+          <select
+            value={language}
+            onChange={(e) => {
+              localStorage.setItem('bill-language', e.target.value);
+              setLanguage(e.target.value);
+              setPreview('');
+            }}
+          >
+            <option value="en">English</option>
+            <option value="si">සිංහල</option>
+          </select>
+        </label>
       </div>
+      <p>
+        Set your shop logo, contact details and thank-you message in{' '}
+        <a href="/business-settings">Business settings</a>.
+      </p>
       {mode === 'system' ? (
         <p>
           Pair your printer in device settings or install its driver first. Select it in the print dialog. For
@@ -139,6 +157,17 @@ export function PrinterPanel() {
         <Printer size={17} />
         {busy ? 'Please wait…' : 'Test print'}
       </button>
+      <button type="button" onClick={() => (preview ? setPreview('') : void run('preview'))}>
+        {preview ? 'Hide preview' : 'Preview sample bill'}
+      </button>
+      {preview && (
+        <iframe
+          sandbox=""
+          title="Sample receipt"
+          style={{ width: '100%', height: 510, border: '1px solid #ddd' }}
+          srcDoc={preview}
+        />
+      )}
       {error && <Notice>{error}</Notice>}
       {status && <Notice good>{status}</Notice>}
     </fieldset>
