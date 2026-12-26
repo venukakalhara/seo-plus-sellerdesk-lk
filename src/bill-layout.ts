@@ -1,3 +1,4 @@
+import { printedName, type BillLanguage } from './product-names.ts';
 import { billCredits, type DocumentData } from './document-html.mjs';
 import type { Paper } from './print-device';
 
@@ -12,10 +13,11 @@ export type Ticket = { rows: Row[]; logo?: string };
 const price = (n: number) =>
   (n / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function saleBill(data: DocumentData, d: Record<string, string>, si: boolean): Ticket {
+export function saleBill(data: DocumentData, d: Record<string, string>, language: BillLanguage): Ticket {
   const { order: o, business: b } = data;
   const rows: Row[] = [];
-  const t = (en: string, sinhala: string) => (si ? sinhala : en);
+  const t = (en: string, sinhala: string) =>
+    language === 'both' ? en + '\n' + sinhala : language === 'si' ? sinhala : en;
   function center(text?: string, bold = false, style?: Row['style']) {
     if (text) rows.push({ text, bold, center: true, style });
   }
@@ -36,10 +38,18 @@ export function saleBill(data: DocumentData, d: Record<string, string>, si: bool
       .toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Colombo' })
       .replace(',', ''),
   );
-  pair(t('Customer', 'පාරිභෝගිකයා'), o.customer_name);
+  pair(t('Customer', 'පාරිභෝගිකයා'), o.customer_name === 'Walk-in' ? t('Walk-in', 'සාමාන්‍ය') : o.customer_name);
   pair(t('Phone', 'දුරකථනය'), o.customer_phone);
   pair(t('Cashier', 'අයකැමි'), d.cashier);
-  pair(t('Service', 'සේවාව'), d.service);
+  const service =
+    d.service === 'Dine-in'
+      ? t('Dine-in', 'මෙහිදී')
+      : d.service === 'Takeaway'
+        ? t('Takeaway', 'රැගෙන යාම')
+        : d.service === 'Delivery'
+          ? t('Delivery', 'බෙදාහැරීම')
+          : d.service;
+  pair(t('Service', 'සේවාව'), service);
   pair(t('Table / token', 'මේසය / අංකය'), d.tableNumber);
   pair(t('Guests', 'අමුත්තන්'), d.covers);
   pair(t('Room', 'කාමරය'), d.room);
@@ -54,7 +64,7 @@ export function saleBill(data: DocumentData, d: Record<string, string>, si: bool
   for (const [i, item] of data.lines.entries()) {
     qty += item.quantity;
     rows.push({
-      text: i + 1 + '. ' + item.description,
+      text: i + 1 + '. ' + printedName(item.description, language),
       cells: [
         String(item.quantity),
         price(item.unit_price_cents),
@@ -75,7 +85,11 @@ export function saleBill(data: DocumentData, d: Record<string, string>, si: bool
   if (credits) pair(t('Credits', 'බැර කළ මුදල'), price(credits));
   pair(
     t('Paid via', 'ගෙවූ ක්‍රමය'),
-    si && d.payment === 'Cash' ? 'මුදල්' : si && d.payment === 'Bank transfer' ? 'බැංකු හුවමාරුව' : d.payment,
+    d.payment === 'Cash'
+      ? t('Cash', 'මුදල්')
+      : d.payment === 'Bank transfer'
+        ? t('Bank transfer', 'බැංකු හුවමාරුව')
+        : d.payment,
   );
   pair(t('Cash tendered', 'දුන් මුදල'), d.cashGiven?.replace(/^LKR\s*/, ''));
   pair(t('Change', 'ඉතිරිය'), d.cashChange?.replace(/^LKR\s*/, ''), true);

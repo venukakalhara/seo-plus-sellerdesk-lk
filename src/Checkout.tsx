@@ -1,3 +1,4 @@
+import { joinNames } from './product-names';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Printer, Trash2, ShoppingBasket, Minus } from 'lucide-react';
@@ -182,6 +183,7 @@ function Sale({
   const [discount, setDiscount] = useState(''),
     [tender, setTender] = useState(''),
     [method, setMethod] = useState('cash');
+  const [manualSi, setManualSi] = useState('');
   const [manual, setManual] = useState(''),
     [price, setPrice] = useState(''),
     [opening, setOpening] = useState('0');
@@ -391,7 +393,7 @@ function Sale({
             ref={input}
             aria-label="Search or scan barcode"
             type="search"
-            placeholder="Search product, category, SKU or scan barcode"
+            placeholder="English, සිංහල, SKU or barcode"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -410,11 +412,19 @@ function Sale({
           <summary>Custom item or service</summary>
           <div className="custom-row">
             <input
-              placeholder="Item name"
+              placeholder="Item name (English)"
               aria-label="Item name"
               maxLength={200}
               value={manual}
               onChange={(e) => setManual(e.target.value)}
+            />
+            <input
+              aria-label="Item name (සිංහල)"
+              lang="si"
+              placeholder="භාණ්ඩයේ නම"
+              maxLength={200}
+              value={manualSi}
+              onChange={(e) => setManualSi(e.target.value)}
             />
             <input
               aria-label="Custom price"
@@ -424,12 +434,19 @@ function Sale({
               onChange={(e) => setPrice(e.target.value)}
             />
             <button
-              disabled={!manual.trim() || !(amount(price) > 0) || cart.length >= 100}
+              disabled={(!manual.trim() && !manualSi.trim()) || !(amount(price) > 0) || cart.length >= 100}
               onClick={() => {
+                let name;
+                try {
+                  name = joinNames(manual, manualSi);
+                } catch (e) {
+                  setError(message(e));
+                  return;
+                }
                 add(
                   {
                     id: crypto.randomUUID(),
-                    name: manual.trim(),
+                    name,
                     price_cents: amount(price),
                     track_stock: false,
                     stock_on_hand: 0,
@@ -440,6 +457,7 @@ function Sale({
                   true,
                 );
                 setManual('');
+                setManualSi('');
                 setPrice('');
               }}
             >

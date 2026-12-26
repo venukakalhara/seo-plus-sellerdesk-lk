@@ -1,3 +1,4 @@
+import { billLanguage, joinNames } from './product-names';
 import { money, rpc, db } from './lib';
 import { escapeHtml as escape, type DocumentData } from './document-html.mjs';
 import { logoData } from './business-logo';
@@ -33,7 +34,7 @@ import { saleBill, columns, type Ticket, type Row } from './bill-layout';
 import type { Paper } from './print-device';
 export type { Ticket } from './bill-layout';
 export function buildTicket(data: DocumentData, details: Record<string, string>, slip: Slip): Ticket {
-  if (slip === 'bill') return saleBill(data, details, localStorage.getItem('bill-language') === 'si');
+  if (slip === 'bill') return saleBill(data, details, billLanguage());
   const { order: o } = data;
   const rows: Row[] = [];
   const line = (text: string, bold = false, center = false) => {
@@ -126,8 +127,8 @@ export async function sampleTicket() {
         discount_cents: 2000,
       },
       lines: [
-        { description: 'Ceylon tea • තේ', quantity: 2, unit_price_cents: 15000 },
-        { description: 'Chocolate cake', quantity: 1, unit_price_cents: 60000 },
+        { description: joinNames('Ceylon tea', 'ලංකා තේ'), quantity: 2, unit_price_cents: 15000 },
+        { description: joinNames('Chocolate cake', 'චොකලට් කේක්'), quantity: 1, unit_price_cents: 60000 },
       ],
     },
     { payment: 'Cash', cashGiven: '1,000.00', cashChange: '120.00' },

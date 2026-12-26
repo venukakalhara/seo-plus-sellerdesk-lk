@@ -94,9 +94,11 @@ export function PrinterPanel() {
           >
             <option value="en">English</option>
             <option value="si">සිංහල</option>
+            <option value="both">English + සිංහල</option>
           </select>
         </label>
       </div>
+      <p>Add both names in Products / Services. If only one is saved, it prints in all languages. </p>
       <p>
         Set your shop logo, contact details and thank-you message in{' '}
         <a href="/business-settings">Business settings</a>.
