@@ -193,21 +193,30 @@ export function receiptHtml(ticket: Ticket, paper: Paper) {
    .join('')}</body>`;
 }
 export function systemPrint(ticket: Ticket) {
-  const { paper } = preferences();
+  return printDocument(receiptHtml(ticket, preferences().paper), 'Print bill');
+}
+export function printDocument(html: string, title: string, strict = false) {
   const frame = document.createElement('iframe');
-  frame.title = 'Print bill';
+  frame.title = title;
   frame.style.cssText = 'position:fixed;left:-200vw;top:0;width:800px;height:800px;border:0';
   document.body.append(frame);
   const win = frame.contentWindow!;
   const doc = win.document;
   doc.open();
-  doc.write(receiptHtml(ticket, paper));
+  doc.write(html);
   doc.close();
   win.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500), { once: true });
   setTimeout(() => frame.remove(), 180000);
   return Promise.all([
     doc.fonts.ready,
-    ...Array.from(doc.images, (img) => img.decode().catch(() => null)),
+    ...Array.from(doc.images, (img) =>
+      img.decode().catch(() => {
+        if (strict) {
+          frame.remove();
+          throw new Error('Could not prepare labels. Please retry.');
+        }
+      }),
+    ),
   ]).then(() => {
     win.focus();
     win.print();

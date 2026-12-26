@@ -12,10 +12,11 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.0.0",
+    "jsbarcode": "^3.12.3",
+    "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.0.0",
-    "lucide-react": "^0.468.0"
+    "react-router-dom": "^7.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",
