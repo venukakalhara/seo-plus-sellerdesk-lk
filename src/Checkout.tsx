@@ -31,8 +31,31 @@ const amount = (v: string) => {
   }
 };
 type Completed = { id: string; total: number; change: number; due: number };
-export function Checkout() {
+import type { Cashier } from './Team';
+export function Checkout({ staff }: { staff?: Cashier }) {
+  return staff ? (
+    <Register staff={staff} shop={staff} writable loading={false} error="" />
+  ) : (
+    <OwnerRegister />
+  );
+}
+function OwnerRegister() {
   const { shop, writable, loading, error } = useInventoryAccess();
+  return <Register shop={shop} writable={writable} loading={loading} error={error} />;
+}
+function Register({
+  staff,
+  shop,
+  writable,
+  loading,
+  error,
+}: {
+  staff?: Cashier;
+  shop: { name: string; pos_type?: string; pos_features?: string[] | null } | null;
+  writable: boolean;
+  loading: boolean;
+  error: string;
+}) {
   const [tabs, setTabs] = useState(['1']),
     [active, setActive] = useState('1');
   const next = useRef(2);
@@ -65,7 +88,8 @@ export function Checkout() {
   }, [dirty]);
   useEffect(() => {
     let live = true;
-    if (writable)
+    if (staff) setDrawer(staff.shift);
+    else if (writable)
       void rpc<{ shift: unknown }>('cash_summary')
         .then((r) => {
           if (live) setDrawer(!!r.shift);
@@ -76,7 +100,7 @@ export function Checkout() {
     return () => {
       live = false;
     };
-  }, [writable, rev]);
+  }, [writable, rev, staff?.shift]);
   if (loading) return <Loading />;
   if (error) return <Notice>{error}</Notice>;
   if (!writable)
@@ -137,6 +161,7 @@ export function Checkout() {
       {tabs.map((id) => (
         <div key={id} hidden={id !== active}>
           <Sale
+            staff={staff}
             features={featuresFor(shop)}
             visible={id === active}
             drawer={drawer}
@@ -154,6 +179,7 @@ export function Checkout() {
   );
 }
 function Sale({
+  staff,
   features,
   visible,
   drawer,
@@ -163,6 +189,7 @@ function Sale({
   close,
   mark,
 }: {
+  staff?: Cashier;
   features: string[];
   visible: boolean;
   drawer: boolean | null;
@@ -207,6 +234,15 @@ function Sale({
     let alive = true;
     const timer = setTimeout(async () => {
       const term = cleanSearch(search);
+      if (staff) {
+        const r = await db!.rpc('cashier_catalog', { p_term: term, p_page: page, p_scan: false });
+        if (!alive) return;
+        const products: Product[] = r.data || [];
+        setItems(products.slice(0, 20));
+        setCount(page * 20 + products.length);
+        setCatalogError(r.error?.message || '');
+        return;
+      }
       let query = db!
         .from('catalog_items')
         .select(columns, { count: 'exact' })
@@ -262,12 +298,14 @@ function Sale({
     if (!code || pending.current) return;
     working(true);
     try {
-      const r = await db!
-        .from('catalog_items')
-        .select(columns)
-        .eq('archived', false)
-        .eq('barcode', code)
-        .maybeSingle();
+      const r = staff
+        ? await db!.rpc('cashier_catalog', { p_term: code, p_page: 0, p_scan: true }).maybeSingle<Product>()
+        : await db!
+            .from('catalog_items')
+            .select(columns)
+            .eq('archived', false)
+            .eq('barcode', code)
+            .maybeSingle();
       if (r.error) throw r.error;
       if (!r.data) throw new Error('Barcode not found. Choose a search result or add a custom item.');
       add(r.data);
@@ -329,7 +367,8 @@ function Sale({
         details.cashGiven = money(received);
         details.cashChange = money(change);
       }
-      const id = await rpc<string>('create_pos_order', {
+      if (staff && !staff.credit && due) throw Error('Full payment required.');
+      const id = await rpc<string>(staff ? 'cashier_sale' : 'create_pos_order', {
         p_request_id: requestId,
         p_customer_id: null,
         p_customer_name: name || 'Walk-in',
@@ -408,7 +447,10 @@ function Sale({
           />
           <button onClick={() => void scan()}>Add barcode</button>
         </div>
-        <details className="pos-fields">
+        <details
+          style={staff && !staff.custom_items ? { display: 'none' } : undefined}
+          className="pos-fields"
+        >
           <summary>Custom item or service</summary>
           <div className="custom-row">
             <input
@@ -545,11 +587,20 @@ function Sale({
         ))}
         {!cart.length && <p className="muted">Tap an item or scan its barcode to begin.</p>}
         <PosFields features={features} />
-        <details className="pos-fields">
+        <details
+          style={staff && !staff.custom_items ? { display: 'none' } : undefined}
+          className="pos-fields"
+        >
           <summary>Customer, cashier, notes &amp; due date</summary>
           <label>
             Cashier name on bill
-            <input name="pos_cashier" maxLength={60} placeholder="Optional" />
+            <input
+              name="pos_cashier"
+              maxLength={60}
+              placeholder="Optional"
+              disabled={!!staff}
+              defaultValue={staff?.cashier}
+            />
           </label>
           <label>
             Customer name
@@ -576,6 +627,7 @@ function Sale({
               step=".01"
               min="0"
               placeholder="0"
+              disabled={!!staff && !staff.discounts}
               value={discount}
               onChange={(e) => setDiscount(e.target.value)}
             />
@@ -614,6 +666,7 @@ function Sale({
             Exact
           </button>
           <button
+            disabled={!!staff && !staff.credit}
             type="button"
             onClick={() => {
               setTender('0');
@@ -627,7 +680,10 @@ function Sale({
           </button>
           <strong>{due ? 'Due ' + money(due) : 'Change ' + money(change)}</strong>
         </div>
-        {needsDrawer && (
+        {needsDrawer && staff && (
+          <Notice>Ask the owner to open the cash drawer. Access refreshes every 30 seconds.</Notice>
+        )}
+        {needsDrawer && !staff && (
           <div className="open-drawer">
             <label>
               Opening cash · LKR

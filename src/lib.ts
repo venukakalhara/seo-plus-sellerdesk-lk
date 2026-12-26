@@ -25,7 +25,7 @@ export async function rpc<T>(name: string, args: Record<string, unknown> = {}): 
   if (error) throw error;
   return data as T;
 }
-export type Profile = { id: string; role: 'admin' | 'seller' };
+export type Profile = { id: string; role: 'admin' | 'seller' | 'cashier' };
 export type Shop = { pos_type?:string; pos_features?:string[]|null; id: string; owner_id: string; name: string; reference: string; email: string; suspended: boolean; paid_until: string | null; monthly_fee_cents: number; created_at: string };
 export type Order = { pos_details?:Record<string,string>; discount_cents?:number; credit_cents?:number; refunded_cents?:number; cancelled_at?:string|null; due_date?: string | null; customer_id?: string | null; customer_address?: string; fulfilment_status?: string; id: string; shop_id: string; customer_name: string; customer_phone: string; total_cents: number; paid_cents: number; note: string; created_at: string; request_id: string };
 export type Payment = { id: string; amount_cents: number; method: string; reference: string; created_at: string };

@@ -102,14 +102,14 @@ async function getLogo(path: string) {
 }
 export async function sampleTicket() {
   const [shop, profile] = await Promise.all([
-    db!.from('shops').select('name').single(),
+    db!.from('shops').select('name').maybeSingle(),
     db!.from('business_profiles').select('*').maybeSingle(),
   ]);
   if (shop.error || profile.error) throw shop.error || profile.error;
   const now = new Date().toISOString();
   const ticket = buildTicket(
     {
-      shop_name: shop.data.name,
+      shop_name: shop.data?.name ?? (await rpc<{ name: string }>('cashier_context')).name,
       shop_reference: '',
       business: profile.data,
       logo_data_url: profile.data?.logo_path ? await getLogo(profile.data.logo_path) : undefined,

@@ -640,3 +640,42 @@ test('quick bill records net cash once and supports reprinting without another s
   assert.equal((await as(owner,'select public.cash_summary() data')).rows[0].data.expected,18000);
   assert.equal((await as(owner,'select * from public.orders')).rows.length,1);
 });
+
+test('Cashier access is shop-scoped, revocable, price checked and attributed',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612260010_cashiers.sql',import.meta.url),'utf8'));
+ const owner=randomUUID(),staff=randomUUID(),item=randomUUID();
+ for(const id of [owner,staff])await pg.query('insert into auth.users(id) values($1)',[id]);
+ const shop=(await one("select public.provision_seller($1,$2,'Staff Test','staffshop@example.test') id",[admin,owner])).id;
+ await renew(admin,shop,randomUUID(),1,(await one('select monthly_fee_cents fee from public.shops where id=$1',[shop])).fee);
+ const provision="select public.provision_cashier($1,$2,'Test cashier','staff@example.test')";
+ await assert.rejects(as(owner,provision,[owner,staff]),/permission denied/);
+ await one(provision,[owner,staff]);
+ await as(owner,"select public.save_catalog_item_v2($1,0,'Milk','product',10000,false,true,2)",[item]);
+ await pg.query('update public.catalog_items set stock_on_hand=10 where id=$1',[item]);
+ await as(owner,"select public.manage_cash('open',0,'test',null,$1)",[randomUUID()]);
+ const allow=(who,on=true)=>as(who,'select public.set_cashier($1,$2,true,true,true)',[staff,on]);
+ await assert.rejects(allow(staff));await assert.rejects(allow(sellerB));
+ const catalog=()=>as(staff,"select * from public.cashier_catalog('Milk',0,false)");
+ assert.equal((await catalog()).rows[0].id,item);
+ for(const table of ['shops','cashiers','catalog_items','subscription_payments','payments','orders','cash_movements'])
+ assert.equal((await as(staff,'select * from public.'+table)).rows.length,0,table);
+ const sale=(price=10000,paid=10000,discount=0,product=item,rid=randomUUID())=>as(staff,
+ "select public.cashier_sale($1,null,'Buyer','','',$2::jsonb,$3,'cash',null,$4,'{\"cashier\":\"Fake\"}') id",
+ [rid,JSON.stringify([{catalog_item_id:product,description:'Milk',quantity:1,unit_price_cents:price}]),paid,discount]);
+ await assert.rejects(sale(50,50),/price changed/);
+ await assert.rejects(sale(10000,9000,1000),/Discount/);
+ await assert.rejects(sale(10000,5000),/Full payment/);
+ await assert.rejects(sale(10000,10000,0,null),/Custom/);
+ const id=randomUUID(),bill=(await sale(10000,10000,0,item,id)).rows[0].id;
+ assert.equal((await sale(10000,10000,0,item,id)).rows[0].id,bill);
+ assert.equal((await catalog()).rows[0].stock_on_hand,9);
+ assert.equal((await as(staff,'select * from public.orders')).rows[0].pos_details.cashier,'Test cashier');
+ assert.equal((await as(owner,'select * from public.orders')).rows[0].cashier_id,staff);
+ await as(staff,'select public.order_document($1,null)',[bill]);
+ await assert.rejects(as(staff,'select public.order_document($1,null)',[orderA]));
+ await assert.rejects(as(staff,"select public.manage_cash('in',100,'test',null,$1)",[randomUUID()]));
+ await allow(owner);await sale(10000,5000,1000,null);
+ await allow(owner,false);assert.equal((await catalog()).rows.length,0);
+ await assert.rejects(sale(),/access unavailable/);
+ await assert.rejects(as(staff,'select public.order_document($1,null)',[bill]));
+});
