@@ -597,3 +597,24 @@ test('Signup requests are write-only for visitors, deduplicated and reviewed by 
   await visitor("insert into public.seller_requests(name,email) values('Shop Z','z@example.test')");
   assert.deepEqual((await as(admin,query+" where email='z@example.test'")).rows.map(r=>r.status),['invited']);
 });
+test('POS defaults, admin-only configuration, stays and retry safety',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612260009_business_pos.sql',import.meta.url),'utf8'));
+ const owner=randomUUID();
+ await pg.exec("begin;set local role anon;insert into public.seller_requests(name,email,pos_type) values('New Hotel','newhotel@example.test','Hotel');commit");
+ await pg.query('insert into auth.users values($1)',[owner]);
+ const id=(await one("select public.provision_seller($1,$2,'New Hotel','newhotel@example.test') id",[admin,owner])).id;
+ assert.equal((await as(owner,'select pos_type from public.shops')).rows[0].pos_type,'Hotel');
+ const change="update public.shops set pos_type='Guest house',pos_features=array['rooms'] where id=$1 returning id";
+ assert.equal((await as(owner,change,[id])).rows.length,0);
+ assert.equal((await as(admin,change,[id])).rows.length,1);
+ await assert.rejects(as(owner,"update public.shops set suspended=false"));
+ await renew(admin,id,randomUUID(),1,(await one("select monthly_fee_cents fee from public.shops where id=$1",[id])).fee);
+ const stay=(room,request=randomUUID(),arrival='2027-02-01',departure='2027-02-03')=>as(owner,"select public.create_pos_order($1,null,'Guest','','',$2::jsonb,0,'cash',null,0,$3::jsonb) id",[request,JSON.stringify(lines),JSON.stringify({room,arrival,departure})]);
+ const key=randomUUID(),first=(await stay('A1',key)).rows[0].id;
+ assert.equal((await stay('A1',key)).rows[0].id,first);
+ await assert.rejects(stay('B1',key),/different details/);
+ await assert.rejects(stay('a1'),/already booked/);
+ await assert.rejects(stay('A2',randomUUID(),'2027-02-05'),/valid stay/);
+ await stay('A1',randomUUID(),'2027-02-03','2027-02-04');
+ assert.equal((await as(sellerA,"select * from public.orders where id=$1",[first])).rows.length,0);
+});

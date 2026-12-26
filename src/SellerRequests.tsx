@@ -1,8 +1,8 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db } from './lib';
 import { Notice, Pagination } from './ui';
 
-export type SellerRequest = { id: string; name: string; email: string; created_at: string };
+export type SellerRequest = { pos_type: string; id: string; name: string; email: string; created_at: string };
 
 export function SellerRequests({ review }: { review: (request: SellerRequest) => void }) {
   const [rows, setRows] = useState<SellerRequest[]>([]);
@@ -21,7 +21,7 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
       running = true;
       const { data, count, error } = await db!
         .from('seller_requests')
-        .select('id,name,email,created_at', { count: 'exact' })
+        .select('id,name,email,created_at,pos_type', { count: 'exact' })
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
         .order('id')
@@ -89,6 +89,7 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
                 <tr key={row.id}>
                   <td>
                     <strong>{row.name}</strong>
+                    <small>{row.pos_type} POS</small>
                     <small>{row.email}</small>
                   </td>
                   <td>

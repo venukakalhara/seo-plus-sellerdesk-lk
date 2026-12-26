@@ -1,3 +1,4 @@
+import { BusinessType, SuggestedTools } from './BusinessPos';
 import { db } from './lib';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -24,6 +25,7 @@ const email = 'seoplus.esolutions.official@gmail.com';
 const whatsapp = 'https://wa.me/94775703481?text=';
 
 function InviteRequest({ t }: { t: (en: string, si: string) => string }) {
+  const [businessType, setBusinessType] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'failed'>('idle');
   if (state === 'sent')
     return (
@@ -50,7 +52,11 @@ function InviteRequest({ t }: { t: (en: string, si: string) => string }) {
         setState('busy');
         try {
           if (!db) throw new Error();
-          const { error } = await db.from('seller_requests').insert({ name, email: address });
+          const { error } = await db.from('seller_requests').insert({
+            name,
+            email: address,
+            pos_type: String(data.get('other_type') || businessType).trim(),
+          });
           setState(error ? 'failed' : 'sent');
         } catch {
           setState('failed');
@@ -80,6 +86,19 @@ function InviteRequest({ t }: { t: (en: string, si: string) => string }) {
           disabled={state === 'busy'}
         />
       </label>
+      <BusinessType
+        value={businessType}
+        onChange={setBusinessType}
+        si={t('en', 'si') === 'si'}
+        disabled={state === 'busy'}
+      />
+      {businessType && (
+        <p className="pos-suggested">
+          <b>{t('Suggested tools', 'යෝජිත පහසුකම්')}</b>
+          <br />
+          <SuggestedTools type={businessType} />
+        </p>
+      )}
       <button type="submit" className="ps-btn" disabled={state === 'busy'}>
         {state === 'busy' ? t('Submitting…', 'යවමින්…') : t('Submit request', 'ඉල්ලීම යවන්න')}
         <ArrowRight size={18} />
