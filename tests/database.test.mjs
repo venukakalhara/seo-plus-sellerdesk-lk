@@ -679,3 +679,48 @@ test('Cashier access is shop-scoped, revocable, price checked and attributed',as
  await assert.rejects(sale(),/access unavailable/);
  await assert.rejects(as(staff,'select public.order_document($1,null)',[bill]));
 });
+
+test('Profit uses original cost, actual restocks, credits and expense reversals exactly once',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612260011_profit.sql',import.meta.url),'utf8'));
+ const owner=randomUUID(),item=randomUUID();
+ await pg.query('insert into auth.users(id) values($1)',[owner]);
+ const sid=(await one("select public.provision_seller($1,$2,'Profit Shop','profit@example.test') id",[admin,owner])).id;
+ await renew(admin,sid,randomUUID(),1,(await one('select monthly_fee_cents fee from public.shops where id=$1',[sid])).fee);
+ const report=async(who=owner)=> (await as(who,"select public.profit_report((now() at time zone 'Asia/Colombo')::date,(now() at time zone 'Asia/Colombo')::date) r")).rows[0].r;
+ await as(owner,"select public.save_catalog_item_v2($1,0,'Tea','product',10000,false,true,2)",[item]);
+ await pg.query('update public.catalog_items set stock_on_hand=10,average_cost_cents=4000 where id=$1',[item]);
+ const sell=async()=> (await as(owner,"select public.create_pos_order($1,null,'Buyer','','',$2::jsonb,0,'bank_transfer',null,1501,'{}') id",
+ [randomUUID(),JSON.stringify([{catalog_item_id:item,description:'Tea',quantity:2,unit_price_cents:10000},{description:'Service',quantity:1,unit_price_cents:5000}])])).rows[0].id;
+ const bill=await sell();
+ await pg.query('update public.catalog_items set average_cost_cents=9000 where id=$1',[item]);
+ let r=await report();
+ assert.equal(r.products[0].cost,8000);assert.equal(r.products[1].missing,1);
+ assert.equal(r.profit_days[0].sales,23499);
+ const line=r.cost_entries[0].id;
+ const cost=(who,unit,old=null)=>as(who,'select public.record_line_cost($1,$2,$3)',[line,unit,old]);
+ await assert.rejects(cost(sellerB,0));
+ await cost(owner,1500);await assert.rejects(cost(owner,2000));await cost(owner,1000,1500);
+ const eid=(await as(owner,"select public.record_expense(1200,'bank_transfer','Rent','Space',$1) r",[randomUUID()])).rows[0].r.id;
+ r=await report();assert.equal(r.profit_days[0].cost,9000);assert.equal(r.profit_days[0].expenses,1200);
+ assert.equal(r.spending[0].amount,1200);
+ await as(owner,"select public.reverse_expense($1,'Wrong amount',$2)",[eid,randomUUID()]);
+ await pg.query("update public.orders set fulfilment_status='delivered' where id=$1",[bill]);
+ await as(owner,"select public.record_stock_return($1,$2,1,true,'Restocked',$3)",[bill,item,randomUUID()]);
+ await as(owner,"select public.record_stock_return($1,$2,1,false,'Damaged',$3)",[bill,item,randomUUID()]);
+ await as(owner,"select public.adjust_order_finance($1,'credit',5201,'bank_transfer','Return',$2)",[bill,randomUUID()]);
+ const cancelled=await sell();
+ await as(owner,"select public.adjust_order_finance($1,'cancel',0,'bank_transfer','Cancelled',$2)",[cancelled,randomUUID()]);
+ r=await report();assert.equal(r.profit_days[0].sales,18298);assert.equal(r.profit_days[0].cost,5000);
+ assert.equal(r.profit_days[0].expenses,0);assert.equal(r.profit_days[0].missing,0);
+ assert.equal(r.products.reduce((sum,p)=>sum+p.sales,0),r.sales-r.credits);
+ // Shift only the sale across midnight. The credit, restock and cancelled sale remain today.
+ await pg.query("update public.orders set created_at=((now() at time zone 'Asia/Colombo')::date::timestamp at time zone 'Asia/Colombo')-interval '1 second' where id=$1",[bill]);
+ r=await report();assert.equal(r.profit_days[0].sales,-5201);assert.equal(r.profit_days[0].cost,-4000);
+ assert.equal(r.profit_days[0].missing,0);
+ const prior=(await as(owner,"select public.profit_report((now() at time zone 'Asia/Colombo')::date-1,(now() at time zone 'Asia/Colombo')::date-1) r")).rows[0].r;
+ assert.equal(prior.profit_days[0].cost,9000);assert.equal(prior.profit_days[0].sales,23499);
+ const cashier=(await one('select id from public.cashiers limit 1')).id;
+ await assert.rejects(report(cashier));
+ await assert.rejects(report(admin));
+ await assert.rejects(as(owner,"select public.profit_report('2025-01-01','2026-12-31')"));
+});

@@ -1,0 +1,79 @@
+.profit-view {
+  display: grid;
+  gap: 18px;
+  margin: 18px 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.profit-presets,
+.cost-entry,
+.expense-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.profit-presets {
+  margin: 18px 0;
+}
+.profit-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 1px;
+  border: 1px solid #dce6df;
+  background: #dce6df;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.profit-summary > div {
+  display: grid;
+  gap: 9px;
+  background: white;
+  padding: 22px;
+}
+.profit-summary > div:first-child {
+  background: #184e40;
+  color: white;
+}
+.profit-summary h2,
+.profit-summary strong {
+  font-size: 1.35rem;
+  color: inherit;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.profit-summary small {
+  opacity: 0.84;
+  color: inherit;
+}
+.profit-view summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.cost-entry,
+.expense-row {
+  padding: 14px 0;
+  border-top: 1px solid #e0e8e3;
+  justify-content: space-between;
+}
+.cost-entry > div {
+  flex: 1 1 230px;
+  overflow-wrap: anywhere;
+}
+.cost-entry small {
+  display: block;
+  margin-top: 5px;
+}
+.cost-entry label,
+.profit-view input[type='search'] {
+  width: min(100%, 200px);
+}
+.profit-view td:not(:first-child),
+.profit-view th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.profit-view td:first-child {
+  overflow-wrap: anywhere;
+  min-width: 135px;
+}
