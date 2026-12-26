@@ -149,6 +149,8 @@ export function receiptHtml(ticket: Ticket, paper: Paper) {
  section{break-inside:avoid;overflow-wrap:anywhere;white-space:pre-wrap}
  .bold,.item span:last-child{font-weight:bold}
  .center{text-align:center}
+ .credit{font-size:.88em;font-style:italic;line-height:1.3}
+ .credit+.credit{break-before:avoid}
  .shop{font-size:1.45em;line-height:1.2;margin-bottom:1mm}
  .band,.head,.grand{border-block:1.3px solid;padding:.7mm 0;margin:1mm 0;break-after:avoid}
  .band{border-block-style:dashed;letter-spacing:.06em}
@@ -299,11 +301,16 @@ export async function packets(ticket: Ticket, width: 384 | 576) {
     const framed = ['band', 'head', 'grand', 'box'].includes(style || '');
     if (framed || style === 'item') rule(style === 'band' || style === 'item');
     const size =
-      (width === 384 ? 21 : 24) + (style === 'shop' ? 10 : style === 'grand' || style === 'box' ? 3 : 0);
+      style === 'credit'
+        ? width === 384
+          ? 18
+          : 21
+        : (width === 384 ? 21 : 24) + (style === 'shop' ? 10 : style === 'grand' || style === 'box' ? 3 : 0);
     const h = Math.ceil(size * 1.55);
     const { split, cells, widths } = columns(row, width === 384 ? '58' : '80');
     function render(values: string[], percent: number[], numbers = false) {
-      ctx.font = (row.bold ? 'bold ' : '') + size + 'px Arial,sans-serif';
+      ctx.font =
+        (style === 'credit' ? 'italic ' : '') + (row.bold ? 'bold ' : '') + size + 'px Arial,sans-serif';
       const limits = percent.map((p) => (width * p) / 100 - 10);
       const lines = values.map((v, i) =>
         numbers || (i > 0 && /^[\d., Rs-]+$/.test(v)) ? [v] : wrap(v, limits[i]),
@@ -318,7 +325,11 @@ export async function packets(ticket: Ticket, width: 384 | 576) {
         lines.forEach((parts, i) => {
           const right = x + (width * percent[i]) / 100;
           ctx.textAlign = row.center ? 'center' : i ? 'right' : 'left';
-          ctx.font = (row.bold || (numbers && i === 2) ? 'bold ' : '') + size + 'px Arial,sans-serif';
+          ctx.font =
+            (style === 'credit' ? 'italic ' : '') +
+            (row.bold || (numbers && i === 2) ? 'bold ' : '') +
+            size +
+            'px Arial,sans-serif';
           ctx.fillText(
             parts[j] || '',
             row.center ? width / 2 : i ? right - 5 : x + 5,

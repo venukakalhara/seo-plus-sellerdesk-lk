@@ -24,6 +24,10 @@ test('Branded receipt separates change from debt and aligns prices on rolls and 
     { payment: 'Cash', cashGiven: 'LKR 1,000.00', cashChange: 'LKR 265.00' },
     false,
   );
+  assert.deepEqual(
+    rows.slice(-2).map((r) => r.text),
+    ['SEO PLUS eSolution · 0779713652', 'Developed by Venuka Kalhara'],
+  );
   assert.equal(logo, 'sample');
   const find = (text) => rows.find((r) => r.text === text)?.cells?.[0];
   assert.equal(find('Date'), '27/12/2026 01:30:00');

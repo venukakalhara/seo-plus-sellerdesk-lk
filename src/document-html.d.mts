@@ -1,3 +1,4 @@
+export const billCredits: readonly string[];
 export type DocumentData = {
  logo_data_url?:string; business?:null|{phone:string;whatsapp:string;business_email:string;address:string;registration_number:string;receipt_message:string;return_policy:string;logo_path:string|null};
  shop_name: string; shop_reference: string; generated_at: string;

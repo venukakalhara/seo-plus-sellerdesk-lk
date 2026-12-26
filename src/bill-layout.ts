@@ -1,4 +1,4 @@
-import type { DocumentData } from './document-html.mjs';
+import { billCredits, type DocumentData } from './document-html.mjs';
 import type { Paper } from './print-device';
 
 export type Row = {
@@ -6,7 +6,7 @@ export type Row = {
   bold?: boolean;
   center?: boolean;
   cells?: string[];
-  style?: 'shop' | 'band' | 'grand' | 'head' | 'item' | 'rule' | 'box';
+  style?: 'shop' | 'band' | 'grand' | 'head' | 'item' | 'rule' | 'box' | 'credit';
 };
 export type Ticket = { rows: Row[]; logo?: string };
 const price = (n: number) =>
@@ -92,6 +92,8 @@ export function saleBill(data: DocumentData, d: Record<string, string>, si: bool
   rows.push({ text: '', style: 'rule' });
   center(b?.receipt_message || t('Thank you! Please visit again.', 'ස්තූතියි! නැවත එන්න.'), true);
   center(b?.return_policy);
+  rows.push({ text: '', style: 'rule' });
+  for (const credit of billCredits) center(credit, true, 'credit');
   return { rows, logo: data.logo_data_url };
 }
 
