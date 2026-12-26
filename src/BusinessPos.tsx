@@ -251,7 +251,10 @@ export const featuresFor = (shop: Pick<Shop, 'pos_type' | 'pos_features'> | null
     Object.hasOwn(modules, k),
   );
 export function SuggestedTools({ type }: { type: string }) {
-  const keys = featuresFor({ pos_type: type });
+  return <ToolList shop={{ pos_type: type }} />;
+}
+export function ToolList({ shop }: { shop: Pick<Shop, 'pos_type' | 'pos_features'> }) {
+  const keys = featuresFor(shop);
   return <span>{keys.map((key) => modules[key].name).join(' · ') || 'Standard POS'}</span>;
 }
 export function BusinessType({

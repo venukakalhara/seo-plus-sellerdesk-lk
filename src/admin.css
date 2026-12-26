@@ -1,0 +1,212 @@
+.admin-side.sidebar {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.admin-side .workspace-tag {
+  margin-top: 29px;
+}
+.admin-side nav {
+  gap: 4px;
+}
+.admin-side nav a {
+  align-items: center;
+}
+.admin-count {
+  margin-left: auto;
+  color: white;
+  background: #226149;
+  padding: 2px 7px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.platform .metric {
+  color: inherit;
+  transition: border-color 0.18s;
+}
+.platform .metric:hover {
+  border-color: #6d9f8b;
+  text-decoration: none;
+}
+.platform .metric > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.platform .metric > strong {
+  font-size: clamp(20px, 1.7vw, 29px);
+  overflow-wrap: anywhere;
+}
+.adm-alerts {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 18px 0 25px;
+}
+.adm-alerts > a,
+.adm-alerts > span {
+  flex: 1 1 180px;
+  border: 1px solid #dce8dd;
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #255846;
+  background: #eaf4ee;
+  font-size: 14px;
+}
+.adm-alerts > b,
+.adm-alerts b {
+  margin-left: auto;
+}
+.adm-alerts > a:first-child {
+  background: #fff6df;
+  color: #7d561e;
+  border-color: #ede2bf;
+}
+.platform .section-heading {
+  flex-wrap: wrap;
+}
+.platform .section-heading > a,
+.platform .table-actions a {
+  font-weight: 650;
+  font-size: 13px;
+}
+.platform .payment-row {
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.platform .payment-row strong {
+  white-space: nowrap;
+}
+.adm-box {
+  border: 1px solid var(--border);
+  background: white;
+  border-radius: 14px;
+  padding: 20px;
+}
+.adm-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
+  margin: 0;
+}
+.adm-filters input,
+.adm-filters select,
+.adm-filters label {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+.adm-filters label input {
+  margin-top: 7px;
+  display: block;
+}
+.adm-filters input[type='search'] {
+  width: 240px;
+}
+.adm-filters button {
+  min-height: 44px;
+}
+.platform .table-actions {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.platform .adm-wrap,
+.platform .adm-wrap small {
+  min-width: 200px;
+  white-space: normal;
+  max-width: 460px;
+}
+.platform .adm-chart {
+  margin-bottom: 20px;
+}
+.adm-chart > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 65px 1fr minmax(100px, auto);
+  gap: 12px;
+  font-size: 13px;
+  margin-top: 14px;
+}
+.adm-chart > div > div {
+  height: 11px;
+  background: #e2eee7;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.adm-chart i {
+  display: block;
+  height: 100%;
+  background: #398368;
+  border-radius: 8px;
+}
+.platform .settings form {
+  max-width: 680px;
+}
+@media (max-width: 760px) {
+  .admin-side.sidebar {
+    overflow: visible;
+  }
+  .admin-side nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-bottom: 12px;
+  }
+  .admin-side nav a {
+    white-space: normal;
+    border-radius: 8px;
+    gap: 5px;
+    padding: 10px 5px;
+    font-size: 12px;
+  }
+  .admin-side nav a svg {
+    flex-shrink: 0;
+  }
+  .admin-count {
+    padding: 2px 5px;
+  }
+  .adm-filters input[type='search'],
+  .adm-filters label,
+  .adm-filters label input,
+  .adm-filters select {
+    width: 100%;
+  }
+  .platform .payment-row {
+    padding: 14px;
+  }
+  .platform .payment-row strong {
+    white-space: normal;
+  }
+}
+.admin-receipt {
+  overflow-wrap: anywhere;
+  padding: 16px 0;
+}
+@media print {
+  body:has(.admin-receipt)
+    :is(
+      .sidebar,
+      .topbar,
+      .page-footer,
+      .platform > :not(.modal-backdrop),
+      .platform .icon-button,
+      .platform .form-actions
+    ) {
+    display: none !important;
+  }
+  body:has(.admin-receipt) :is(.app-shell, .main, .platform, .modal-backdrop, .modal) {
+    display: block;
+    position: static;
+    overflow: visible;
+    background: white;
+    box-shadow: none;
+    max-height: none;
+    width: 100%;
+    padding: 0;
+  }
+}

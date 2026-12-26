@@ -8,6 +8,8 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
   const [rows, setRows] = useState<SellerRequest[]>([]);
   const [count, setCount] = useState<number>();
   const [page, setPage] = useState(0);
+  const [status, setStatus] = useState('pending');
+  const [term, setTerm] = useState('');
   const [reload, setReload] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -19,13 +21,17 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
     async function load() {
       if (running) return;
       running = true;
-      const { data, count, error } = await db!
+      let query = db!
         .from('seller_requests')
         .select('id,name,email,created_at,pos_type', { count: 'exact' })
-        .eq('status', 'pending')
+        .eq('status', status)
         .order('created_at', { ascending: false })
         .order('id')
         .range(page * 20, page * 20 + 19);
+      const safe = term.replace(/[^\p{L}\p{M}\p{N} @.+-]/gu, '').trim();
+      if (safe)
+        query = query.or(['name', 'email', 'pos_type'].map((k) => k + '.ilike.%' + safe + '%').join(','));
+      const { data, count, error } = await query;
       running = false;
       if (!alive) return;
       if (error) {
@@ -50,7 +56,7 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
       window.clearInterval(timer);
       window.removeEventListener('focus', load);
     };
-  }, [page, reload]);
+  }, [page, reload, status, term]);
 
   async function dismiss(row: SellerRequest) {
     if (!window.confirm('Dismiss the request from ' + row.email + '?')) return;
@@ -62,7 +68,10 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
       .eq('status', 'pending');
     setBusy(false);
     if (error) setError('Could not dismiss this request.');
-    else refresh();
+    else {
+      window.dispatchEvent(new Event('requests-changed'));
+      refresh();
+    }
   }
   return (
     <section className="panel" style={{ marginBottom: 24 }}>
@@ -71,7 +80,43 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
           <h2>Sign-up requests {count !== undefined && '(' + count + ')'}</h2>
           <p className="muted">Review new sellers before sending an invitation. Updates every 15 seconds.</p>
         </div>
-        <button onClick={refresh}>Refresh</button>
+        <form
+          className="adm-filters"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTerm(String(new FormData(e.currentTarget).get('term')).trim());
+            setPage(0);
+            setRows([]);
+            setCount(undefined);
+            refresh();
+          }}
+        >
+          <input
+            type="search"
+            placeholder="Shop, email or type"
+            aria-label="Find request"
+            name="term"
+            maxLength={120}
+          />
+          <select
+            aria-label="Request status"
+            value={status}
+            onChange={(e) => {
+              setRows([]);
+              setCount(undefined);
+              setStatus(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="pending">Pending</option>
+            <option value="invited">Invited</option>
+            <option value="dismissed">Dismissed</option>
+          </select>
+          <button>Search</button>
+          <button type="button" onClick={refresh}>
+            Refresh
+          </button>
+        </form>
       </div>
       {error && <Notice>{error}</Notice>}
       {rows.length ? (
@@ -100,14 +145,18 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
                     })}
                   </td>
                   <td>
-                    <div className="table-actions">
-                      <button className="primary" disabled={busy} onClick={() => review(row)}>
-                        Review &amp; invite
-                      </button>
-                      <button disabled={busy} onClick={() => void dismiss(row)}>
-                        Dismiss
-                      </button>
-                    </div>
+                    {status === 'pending' ? (
+                      <div className="table-actions">
+                        <button className="primary" disabled={busy} onClick={() => review(row)}>
+                          Review &amp; invite
+                        </button>
+                        <button disabled={busy} onClick={() => void dismiss(row)}>
+                          Dismiss
+                        </button>
+                      </div>
+                    ) : (
+                      <span>{status}</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -116,7 +165,9 @@ export function SellerRequests({ review }: { review: (request: SellerRequest) =>
         </div>
       ) : (
         !error && (
-          <p className="muted padded">{count === undefined ? 'Loading requests…' : 'No pending requests.'}</p>
+          <p className="muted padded">
+            {count === undefined ? 'Loading requests…' : 'No matching requests.'}
+          </p>
         )
       )}
       <Pagination page={page} count={count ?? 0} setPage={setPage} />
