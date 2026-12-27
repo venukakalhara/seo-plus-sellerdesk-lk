@@ -1,3 +1,4 @@
+import { extras } from './Workspace';
 import { useState } from 'react';
 import { db, type Shop, type Order } from './lib';
 import { Modal, Notice } from './ui';
@@ -316,6 +317,7 @@ export function BusinessType({
 }
 export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => void; saved: () => void }) {
   const [type, setType] = useState(shop.pos_type || 'General');
+  const [tools, setTools] = useState(shop.enabled_tools ?? []);
   const [options, setOptions] = useState(featuresFor(shop));
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -333,7 +335,7 @@ export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => 
           setBusy(true);
           const result = await db!
             .from('shops')
-            .update({ pos_type, pos_features: options })
+            .update({ pos_type, pos_features: options, enabled_tools: tools })
             .eq('id', shop.id)
             .select('id')
             .single();
@@ -343,10 +345,30 @@ export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => 
         }}
       >
         <fieldset disabled={busy}>
+          <h3>
+            Owner tools · {tools.length} of {extras.length} enabled
+          </h3>
+          <p className="muted">
+            Unchecked tools appear locked. Changing the business type keeps these choices.
+          </p>
+          <div className="pos-options">
+            {extras.map(({ key, label }) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={tools.includes(key)}
+                  onChange={(e) =>
+                    setTools(e.target.checked ? [...tools, key] : tools.filter((t) => t !== key))
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
           <BusinessType value={type} onChange={preset} />
           <p className="muted">
-            Changing type loads suggested tools. All shops keep sales, payments, invoices, inventory and
-            reports. Previous orders stay intact.
+            Changing type loads suggested tools. All shops keep sales, payments, invoices and inventory. You
+            can enable additional reports. Previous orders stay intact.
           </p>
           <button type="button" onClick={() => setOptions(featuresFor({ pos_type: type }))}>
             Restore suggested tools

@@ -27,8 +27,17 @@ export default function DataExport() {
     const verify = async () => {
       const { data } = await db!.auth.getSession();
       if (!owner_id || data.session?.user.id !== owner_id) throw Error('Please sign in as the shop owner.');
-      const check = await db!.from('shops').select('id,owner_id,suspended').eq('id', id).single();
-      if (check.error || check.data.owner_id !== owner_id || check.data.suspended)
+      const check = await db!
+        .from('shops')
+        .select('id,owner_id,suspended,enabled_tools')
+        .eq('id', id)
+        .single();
+      if (
+        check.error ||
+        check.data.owner_id !== owner_id ||
+        check.data.suspended ||
+        !check.data.enabled_tools?.includes('backup')
+      )
         throw Error('Could not verify owner access.');
     };
     setBusy('Checking access…');

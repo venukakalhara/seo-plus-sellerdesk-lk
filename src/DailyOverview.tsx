@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { money, rpc, message, date } from './lib';
+import { useEnabled } from './Workspace';
 import { Notice } from './ui';
 import './daily-overview.css';
 
@@ -93,6 +94,8 @@ export default function DailyOverview({ revision }: { revision: number }) {
       document.removeEventListener('visibilitychange', check);
     };
   }, [tick, revision]);
+  const profit = useEnabled('profit'),
+    credit = useEnabled('credit');
   const s = data;
   const list = s ? alerts(s) : [];
   const delta = s ? s.sales - s.previous : 0;
@@ -122,7 +125,7 @@ export default function DailyOverview({ revision }: { revision: number }) {
       {s && (
         <>
           <div className="daily-cards">
-            <Link to="/reports?period=today">
+            <Link to={profit ? '/reports?period=today' : '/orders'}>
               Net sales<strong>{money(s.sales)}</strong>
               <small>
                 {s.orders} orders ·{' '}
@@ -131,18 +134,20 @@ export default function DailyOverview({ revision }: { revision: number }) {
                   : money(Math.abs(delta)) + (delta > 0 ? ' above' : ' below') + ' yesterday'}
               </small>
             </Link>
-            <Link
-              to="/reports?period=today"
-              className={s.profit === null || s.profit < 0 ? 'daily-warning' : 'daily-profit'}
-            >
-              Operating profit<strong>{s.profit === null ? 'Profit pending' : money(s.profit)}</strong>
-              <small>{s.profit === null ? 'Enter missing costs →' : 'After costs and expenses'}</small>
-            </Link>
+            {profit && (
+              <Link
+                to="/reports?period=today"
+                className={s.profit === null || s.profit < 0 ? 'daily-warning' : 'daily-profit'}
+              >
+                Operating profit<strong>{s.profit === null ? 'Profit pending' : money(s.profit)}</strong>
+                <small>{s.profit === null ? 'Enter missing costs →' : 'After costs and expenses'}</small>
+              </Link>
+            )}
             <Link to="/expenses">
               Expenses<strong>{money(s.expenses)}</strong>
               <small>After reversals</small>
             </Link>
-            <Link to="/reports?period=today">
+            <Link to={profit ? '/reports?period=today' : '/orders'}>
               Net receipts<strong>{money(s.payments - s.refunds)}</strong>
               <small>Customer payments less refunds</small>
             </Link>
@@ -160,17 +165,21 @@ export default function DailyOverview({ revision }: { revision: number }) {
               ))}
             </div>
             <div className="panel daily-panel">
-              <h3>Balances now</h3>
-              <Link className="daily-row" to="/credit-book?filter=due">
-                <span>Collect from customers</span>
-                <strong>{money(s.outstanding)}</strong>
-                <ArrowUpRight size={15} />
-              </Link>
-              <Link className="daily-row" to="/credit-book?kind=supplier&filter=due">
-                <span>Pay suppliers</span>
-                <strong>{money(s.supplier_due)}</strong>
-                <ArrowUpRight size={15} />
-              </Link>
+              {credit && (
+                <>
+                  <h3>Balances now</h3>
+                  <Link className="daily-row" to="/credit-book?filter=due">
+                    <span>Collect from customers</span>
+                    <strong>{money(s.outstanding)}</strong>
+                    <ArrowUpRight size={15} />
+                  </Link>
+                  <Link className="daily-row" to="/credit-book?kind=supplier&filter=due">
+                    <span>Pay suppliers</span>
+                    <strong>{money(s.supplier_due)}</strong>
+                    <ArrowUpRight size={15} />
+                  </Link>
+                </>
+              )}
               <h3>Money movement today</h3>
               <div className="daily-row">
                 <span>Net supplier payments</span>

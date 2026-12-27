@@ -512,7 +512,8 @@ function ShopList({
                     {mode === 'pos' ? (
                       <>
                         <td className="adm-wrap">
-                          <b>{featuresFor(shop).length} optional</b>
+                          <b>{shop.enabled_tools?.length??0} / 5 owner tools enabled</b>
+                          <small>{featuresFor(shop).length} POS options</small>
                           <small>
                             <ToolList shop={shop} />
                           </small>

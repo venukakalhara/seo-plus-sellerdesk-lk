@@ -1,16 +1,11 @@
 import {slipsFor} from './receipt';
-import {Checkout} from './Checkout';
-import {Team,CashierDesk} from './Team';
 import {PrinterSettings,BillPrint,SavedBill} from './Printers';
-import {Download,Gift,Printer,ShoppingBasket} from 'lucide-react';
+import {UsersRound,ContactRound,ClipboardList,Tags,BookOpen,Receipt,ChartNoAxesCombined,Building2,CreditCard,Download,Gift,Printer,ShoppingBasket} from 'lucide-react';
 import {PosFields,PosSummary,PosBoard,featuresFor,orderDetails,viewKeys} from './BusinessPos';
-import {Admin,AdminNav} from './Admin';
-import { PublicSite } from './PublicSite';
-import {BusinessSettings,BusinessSetupGate} from './business-settings';
+import {WorkspaceProvider,BusinessSetupGate,useWorkspace,useEnabled,Locked,LockBadge} from './Workspace';
+import {BusinessSettings} from './business-settings';
 import {CashDrawer,Expenses,Reports,OrderFinance,CashHint,outstanding,refundDue} from './pos';
-import { Purchases, Suppliers, InventoryActivity } from './inventory-operations';
 
-import { Inventory } from './inventory';
 import { DocumentButton, DueDateEditor } from './order-extras';
 import { lazy, Suspense, createContext, useContext, useEffect, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -20,39 +15,16 @@ import { Directory, OrderProgress, RecordPicker } from './seller-tools';
 import { Notice, Loading, Status, Empty, Modal, Pagination } from './ui';
 import { access, cents, date, db, configured, message, money, rpc, type Order, type Payment, type Profile, type Shop } from './lib';
 
-type AuthState = { session: Session | null; profile: Profile | null; loading: boolean; error: string };
-const Auth = createContext<AuthState>({ session: null, profile: null, loading: true, error: '' });
-export function App() {
-  const [auth, setAuth] = useState<AuthState>({ session: null, profile: null, loading: true, error: '' });
-  useEffect(() => {
-    if (!db) { setAuth({ session: null, profile: null, loading: false, error: '' }); return; }
-    let alive = true;
-    let generation = 0;
-    const load = async (session: Session | null) => {
-      const current = ++generation;
-      if (!session) { if (alive) setAuth({ session, profile: null, loading: false, error: '' }); return; }
-      if (alive) setAuth(previous => previous.session?.user.id === session.user.id && previous.profile
-        ? { ...previous, session }
-        : { session, profile: null, loading: true, error: '' });
-      const { data, error } = await db!.from('profiles').select('id,role').eq('id', session.user.id).single();
-      if (alive && current === generation) setAuth({ session, profile: data, loading: false, error: error ? 'Your account has not been provisioned. Contact SEO PLUS.' : '' });
-    };
-    db.auth.getSession().then(({ data, error }) => { if (error && alive) setAuth({ session: null, profile: null, loading: false, error: message(error) }); else void load(data.session); });
-    const { data: listener } = db.auth.onAuthStateChange((_event, session) => { window.setTimeout(() => { if (alive) void load(session); }, 0); });
-    return () => { alive = false; listener.subscription.unsubscribe(); };
-  }, []);
-  return <Auth.Provider value={auth}><Routes>
-    {['/', '/features', '/about', '/contact', '/signup'].map(path =>
-      <Route key={path} path={path} element={<PublicSite workspace={auth.profile ? (auth.profile.role === 'admin' ? '/admin' : auth.profile.role==='cashier'?'/cashier':'/dashboard') : undefined} />} />
-    )}
-    <Route path="/login" element={<Login />} /><Route path="/admin/login" element={<Login admin />} />
-    <Route path="/auth/password" element={<Password />} />
-    <Route element={<Guard role="cashier" />}><Route path="/cashier" element={<CashierDesk/>}/></Route>
-    <Route element={<Guard role="seller" />}><Route element={<Shell />}><Route path="/team" element={<Team/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/printer" element={<PrinterSettings/>}/><Route path="/dashboard" element={<Seller />} /><Route path="/orders" element={<Seller key="orders" ordersOnly />} /><Route path="/backup" element={<Suspense fallback={<Loading/>}><DataExport/></Suspense>}/><Route path="/inventory/reorder" element={<Suspense fallback={<Loading/>}><Reorder/></Suspense>}/><Route path="/inventory/batches" element={<Suspense fallback={<Loading/>}><Batches/></Suspense>}/><Route path="/loyalty" element={<Suspense fallback={<Loading/>}><Loyalty/></Suspense>}/><Route path="/credit-book" element={<Suspense fallback={<Loading/>}><CreditBook/></Suspense>}/><Route path="/customers" element={<Directory kind="customers" />} /><Route path="/inventory" element={<Inventory />} /><Route path="/inventory/purchases" element={<Purchases />} /><Route path="/inventory/suppliers" element={<Suppliers />} /><Route path="/inventory/activity" element={<InventoryActivity />} /><Route path="/catalogue" element={<Directory kind="catalog_items" />} /><Route path="/cash-drawer" element={<CashDrawer />} /><Route path="/expenses" element={<Expenses />} /><Route path="/reports" element={<Reports />} /><Route path="/business-settings" element={<BusinessSettings />} /><Route path="/subscription" element={<Subscription />} /></Route></Route>
-    <Route element={<Guard role="admin" />}><Route element={<Shell admin />}><Route path="/admin/:section?" element={<Admin />} /></Route></Route>
-    <Route path="*" element={<Navigate to={auth.profile?.role === 'admin' ? '/admin' : auth.profile?.role==='cashier'?'/cashier':'/dashboard'} replace />} />
-  </Routes></Auth.Provider>;
-}
+const Checkout=lazy(()=>import('./Checkout').then(m=>({default:m.Checkout})));
+const Team=lazy(()=>import('./Team').then(m=>({default:m.Team})));
+const CashierDesk=lazy(()=>import('./Team').then(m=>({default:m.CashierDesk})));
+const Admin=lazy(()=>import('./Admin').then(m=>({default:m.Admin})));
+const AdminNav=lazy(()=>import('./Admin').then(m=>({default:m.AdminNav})));
+const PublicSite=lazy(()=>import('./PublicSite').then(m=>({default:m.PublicSite})));
+const Purchases=lazy(()=>import('./inventory-operations').then(m=>({default:m.Purchases})));
+const Suppliers=lazy(()=>import('./inventory-operations').then(m=>({default:m.Suppliers})));
+const InventoryActivity=lazy(()=>import('./inventory-operations').then(m=>({default:m.InventoryActivity})));
+const Inventory=lazy(()=>import('./inventory').then(m=>({default:m.Inventory})));
 const StockReturnPanel=lazy(()=>import('./inventory-returns'));
 const DailyOverview=lazy(()=>import('./DailyOverview'));
 const DataExport=lazy(()=>import('./DataExport'));
@@ -60,6 +32,42 @@ const Reorder=lazy(()=>import('./Reorder'));
 const Batches=lazy(()=>import('./Batches'));
 const Loyalty=lazy(()=>import('./Loyalty'));
 const CreditBook=lazy(()=>import('./CreditBook'));
+type AuthState = { session: Session | null; profile: Profile | null; loading: boolean; error: string };
+const Auth = createContext<AuthState>({ session: null, profile: null, loading: true, error: '' });
+export function App() {
+  const [auth, setAuth] = useState<AuthState>({ session: null, profile: null, loading: true, error: '' });
+  useEffect(() => {
+    if (!db) { setAuth({ session: null, profile: null, loading: false, error: '' }); return; }
+    let alive = true;
+    let generation = 0; let lastToken:string|undefined;
+    const load = async (session: Session | null) => {
+      if(session&&session.access_token===lastToken)return;
+      lastToken=session?.access_token;
+      const current = ++generation;
+      if (!session) { if (alive) setAuth({ session, profile: null, loading: false, error: '' }); return; }
+      if (alive) setAuth(previous => previous.session?.user.id === session.user.id && previous.profile
+        ? { ...previous, session }
+        : { session, profile: null, loading: true, error: '' });
+      const { data, error } = await db!.from('profiles').select('id,role').eq('id', session.user.id).single();
+      if(error && current===generation)lastToken=undefined;
+      if (alive && current === generation) setAuth({ session, profile: data, loading: false, error: error ? 'Your account has not been provisioned. Contact SEO PLUS.' : '' });
+    };
+    db.auth.getSession().then(({ data, error }) => { if (error && alive) setAuth({ session: null, profile: null, loading: false, error: message(error) }); else void load(data.session); });
+    const { data: listener } = db.auth.onAuthStateChange((_event, session) => { window.setTimeout(() => { if (alive) void load(session); }, 0); });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, []);
+  return <Auth.Provider value={auth}><Suspense fallback={<Loading/>}><Routes>
+    {['/', '/features', '/about', '/contact', '/signup'].map(path =>
+      <Route key={path} path={path} element={<PublicSite workspace={auth.profile ? (auth.profile.role === 'admin' ? '/admin' : auth.profile.role==='cashier'?'/cashier':'/dashboard') : undefined} />} />
+    )}
+    <Route path="/login" element={<Login />} /><Route path="/admin/login" element={<Login admin />} />
+    <Route path="/auth/password" element={<Password />} />
+    <Route element={<Guard role="cashier" />}><Route path="/cashier" element={<CashierDesk/>}/></Route>
+    <Route element={<Guard role="seller" />}><Route element={<WorkspaceProvider key={auth.session?.user.id}><Shell /></WorkspaceProvider>}><Route path="/team" element={<Team/>}/><Route path="/checkout" element={<Checkout/>}/><Route path="/printer" element={<PrinterSettings/>}/><Route path="/dashboard" element={<Seller />} /><Route path="/orders" element={<Seller key="orders" ordersOnly />} /><Route path="/backup" element={<Suspense fallback={<Loading/>}><DataExport/></Suspense>}/><Route path="/inventory/reorder" element={<Suspense fallback={<Loading/>}><Reorder/></Suspense>}/><Route path="/inventory/batches" element={<Suspense fallback={<Loading/>}><Batches/></Suspense>}/><Route path="/loyalty" element={<Suspense fallback={<Loading/>}><Loyalty/></Suspense>}/><Route path="/credit-book" element={<Suspense fallback={<Loading/>}><CreditBook/></Suspense>}/><Route path="/customers" element={<Directory kind="customers" />} /><Route path="/inventory" element={<Inventory />} /><Route path="/inventory/purchases" element={<Purchases />} /><Route path="/inventory/suppliers" element={<Suppliers />} /><Route path="/inventory/activity" element={<InventoryActivity />} /><Route path="/catalogue" element={<Directory kind="catalog_items" />} /><Route path="/cash-drawer" element={<CashDrawer />} /><Route path="/expenses" element={<Expenses />} /><Route path="/reports" element={<Reports />} /><Route path="/business-settings" element={<BusinessSettings />} /><Route path="/subscription" element={<Subscription />} /></Route></Route>
+    <Route element={<Guard role="admin" />}><Route element={<Shell admin />}><Route path="/admin/:section?" element={<Admin />} /></Route></Route>
+    <Route path="*" element={<Navigate to={auth.profile?.role === 'admin' ? '/admin' : auth.profile?.role==='cashier'?'/cashier':'/dashboard'} replace />} />
+  </Routes></Suspense></Auth.Provider>;
+}
 function Brand() { return <div className="brand"><div className="brand-icon"><Store size={23} /></div><div>SellerDesk <span>LK</span><small>BY SEO PLUS</small></div></div>; }
 
 
@@ -116,7 +124,7 @@ function Password() {
 function Shell({ admin = false }: { admin?: boolean }) {
   const auth = useContext(Auth); const [error, setError] = useState('');
   async function logout() { const { error } = await db!.auth.signOut(); if (error) setError(message(error)); }
-  return <div className="app-shell"><aside className={admin?"sidebar admin-side":"sidebar seller-side"}><Brand /><div className="workspace-tag">{admin ? 'PLATFORM WORKSPACE' : 'SELLER WORKSPACE'}</div><nav>{admin ? <AdminNav/> : <><NavLink to="/dashboard"><LayoutDashboard size={19} />Overview</NavLink><NavLink to="/checkout"><ShoppingBasket size={19}/>Quick bill</NavLink><NavLink to="/team"><Store size={19}/>Employees</NavLink><NavLink to="/printer"><Printer size={19}/>Printer</NavLink><NavLink to="/orders"><Package size={19} />Orders & payments</NavLink><NavLink to="/inventory"><Package size={19} />Inventory</NavLink><NavLink to="/loyalty"><Gift size={19}/>Loyalty</NavLink><NavLink to="/backup"><Download size={19}/>Backup &amp; Excel</NavLink><NavLink to="/credit-book"><Wallet size={19}/>Credit book</NavLink><NavLink to="/customers"><Store size={19} />Customers</NavLink><NavLink to="/catalogue"><Package size={19} />Products / Services</NavLink><NavLink to="/cash-drawer"><Wallet size={19}/>Cash drawer</NavLink><NavLink to="/expenses"><Wallet size={19}/>Expenses</NavLink><NavLink to="/reports"><LayoutDashboard size={19}/>Reports</NavLink><NavLink to="/business-settings"><Store size={19}/>Business settings</NavLink><NavLink to="/subscription"><Wallet size={19} />Subscription</NavLink></>}</nav><div className="sidebar-bottom">{!admin&&<div className="help-card"><CircleHelp size={19} /><strong>A little help?</strong><p>Contact SEO PLUS for account and renewal support.</p></div>}<div className="account"><span className="avatar">{admin ? 'SP' : auth.session?.user.email?.slice(0, 2).toUpperCase()}</span><div><strong>{admin ? 'Platform admin' : 'Shop owner'}</strong><small>{auth.session?.user.email}</small></div></div><button className="logout" onClick={() => void logout()}><LogOut size={17} />Sign out</button></div></aside><div className="main"><header className="topbar"><span>{admin ? 'SEO PLUS / Platform admin' : 'Your workspace'}</span><span className="topbar-date">{date(new Date().toISOString())} · Sri Lanka</span></header>{error && <Notice>{error}</Notice>}{admin?<Outlet/>:<BusinessSetupGate><Outlet/></BusinessSetupGate>}<footer className="page-footer">SellerDesk LK <span>Thoughtfully built for your everyday business.</span></footer></div></div>;
+  return <div className="app-shell"><aside className={admin?"sidebar admin-side":"sidebar seller-side"}><Brand /><div className="workspace-tag">{admin ? 'PLATFORM WORKSPACE' : 'SELLER WORKSPACE'}</div><nav>{admin ? <AdminNav/> : <><NavLink to="/dashboard"><LayoutDashboard size={19} />Overview</NavLink><NavLink to="/checkout"><ShoppingBasket size={19}/>Quick bill</NavLink><NavLink to="/team"><UsersRound size={19}/>Employees</NavLink><NavLink to="/printer"><Printer size={19}/>Printer</NavLink><NavLink to="/orders"><ClipboardList size={19} />Orders & payments</NavLink><NavLink to="/inventory"><Package size={19} />Inventory</NavLink><NavLink to="/loyalty"><Gift size={19}/>Loyalty</NavLink><NavLink to="/backup"><Download size={19}/>Backup &amp; Excel<LockBadge tool="backup"/></NavLink><NavLink to="/credit-book"><BookOpen size={19}/>Credit book<LockBadge tool="credit"/></NavLink><NavLink to="/customers"><ContactRound size={19} />Customers</NavLink><NavLink to="/catalogue"><Tags size={19} />Products / Services</NavLink><NavLink to="/cash-drawer"><Wallet size={19}/>Cash drawer</NavLink><NavLink to="/expenses"><Receipt size={19}/>Expenses</NavLink><NavLink to="/reports"><ChartNoAxesCombined size={19}/>Reports<LockBadge tool="profit"/></NavLink><NavLink to="/business-settings"><Building2 size={19}/>Business settings</NavLink><NavLink to="/subscription"><CreditCard size={19} />Subscription</NavLink></>}</nav><div className="sidebar-bottom">{!admin&&<div className="help-card"><CircleHelp size={19} /><strong>A little help?</strong><p>Contact SEO PLUS for account and renewal support.</p></div>}<div className="account"><span className="avatar">{admin ? 'SP' : auth.session?.user.email?.slice(0, 2).toUpperCase()}</span><div><strong>{admin ? 'Platform admin' : 'Shop owner'}</strong><small>{auth.session?.user.email}</small></div></div><button className="logout" onClick={() => void logout()}><LogOut size={17} />Sign out</button></div></aside><div className="main"><header className="topbar"><span>{admin ? 'SEO PLUS / Platform admin' : 'Your workspace'}</span><span className="topbar-date">{date(new Date().toISOString())} · Sri Lanka</span></header>{error && <Notice>{error}</Notice>}{admin?<Outlet/>:<BusinessSetupGate><Suspense fallback={<Loading/>}><Outlet/></Suspense></BusinessSetupGate>}<footer className="page-footer">SellerDesk LK <span>Thoughtfully built for your everyday business.</span></footer></div></div>;
 }
 function Metric({ label, value, note }: { label: string; value: string | number; note: string }) { return <div className="metric"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>; }
 
@@ -124,7 +132,7 @@ function Metric({ label, value, note }: { label: string; value: string | number;
 
 type Summary = { today_date: string; due_today: number; overdue: number; sales_cents: number; outstanding_cents: number; order_count: number; today_orders: number; received_cents: number };
 function Seller({ ordersOnly = false }: { ordersOnly?: boolean }) {
-  const [shop, setShop] = useState<Shop | null>(null); const [orders, setOrders] = useState<Order[]>([]); const [summary, setSummary] = useState<Summary | null>(null);
+  const {shop}=useWorkspace(); const daily=useEnabled("daily"); const [orders, setOrders] = useState<Order[]>([]); const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState(''); const [loading, setLoading] = useState(true); const [page, setPage] = useState(0); const [count, setCount] = useState(0); const [query, setQuery] = useState(''); const [search, setSearch] = useState('');
   const [view,setView]=useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -136,26 +144,27 @@ function Seller({ ordersOnly = false }: { ordersOnly?: boolean }) {
     let alive = true; setLoading(true); setError('');
     async function load() {
       try {
-        const { data: s, error: shopError } = await db!.from('shops').select('*').single(); if (shopError) throw shopError;
-        if (!alive) return; setShop(s);
+        const s=shop;
+        if (!alive || !s) return;
         if (s.suspended) { setOrders([]); setSummary(null); return; }
-        const stats = await rpc<Summary>('seller_summary_v3');
-        let request = db!.from('orders').select('*', { count: 'exact' }).order('created_at', { ascending: false }).range(page * 20, page * 20 + 19);
+        const statsPromise = rpc<Summary>('seller_summary_v3');
+        let request = db!.from('orders').select('id,shop_id,request_id,customer_id,customer_name,customer_phone,customer_address,created_at,total_cents,paid_cents,credit_cents,refunded_cents,discount_cents,fulfilment_status,cancelled_at,due_date,note,pos_details', { count: 'exact' }).order('created_at', { ascending: false }).range(page * 20, page * 20 + 19);
         if(view==='active')request=request.is('cancelled_at',null).neq('fulfilment_status','delivered');
         const keys=viewKeys(view);if(keys.length)request=request.is('cancelled_at',null).or(keys.map(k=>'pos_details->>'+k+'.not.is.null').join(','));
-        if (dueFilter) { request = request.neq('fulfilment_status', 'delivered').is('cancelled_at',null); request = dueFilter === 'today' ? request.eq('due_date', stats.today_date) : request.lt('due_date', stats.today_date); }
+        if (dueFilter) { const stats=await statsPromise; request = request.neq('fulfilment_status', 'delivered').is('cancelled_at',null); request = dueFilter === 'today' ? request.eq('due_date', stats.today_date) : request.lt('due_date', stats.today_date); }
         if (statusFilter) request = statusFilter==='cancelled'?request.not('cancelled_at','is',null):request.eq('fulfilment_status', statusFilter).is('cancelled_at',null);
         if (search) request = request.ilike('customer_name', `%${search.replace(/[%_]/g, '')}%`);
-        const result = await request; if (result.error) throw result.error;
+        const [stats,result] = await Promise.all([statsPromise,request]); if (result.error) throw result.error;
         if (alive) { setOrders(result.data); setCount(result.count ?? 0); setSummary(stats); }
       } catch (error) { if (alive) setError(message(error)); } finally { if (alive) setLoading(false); }
     }
     void load(); return () => { alive = false; };
-  }, [page, search, statusFilter, dueFilter, revision,view]);
+  }, [page, search, statusFilter, dueFilter, revision,view,shop?.id,shop?.suspended]);
   const writable = shop && access(shop) === 'Active';
   function saved() { setNewOrder(false); setSelected(null); setNotice('Saved to your shop.'); setRevision(v => v + 1); }
   return <main className="content"><div className="page-heading"><div><span className="eyebrow">{shop?.name ?? 'YOUR BUSINESS, AT A GLANCE'}</span><h1>{ordersOnly ? 'Orders & payments' : 'A clearer view of your day.'}</h1><p className="muted">{ordersOnly ? 'Every order. Every payment. One reliable record.' : 'Here’s where your business stands.'}</p></div><div className="bill-buttons">{writable&&<Link className="quick-link" to="/checkout"><ShoppingBasket size={18}/>Quick bill</Link>}<button disabled={!writable || loading} onClick={() => { setNotice(''); setNewOrder(true); }}><Plus size={18} />New order</button></div></div>{error && <Notice>{error}</Notice>}{notice && <Notice good>{notice}</Notice>}{shop && access(shop) !== 'Active' && <Notice>{shop.suspended ? 'Your shop is suspended. Contact SEO PLUS to restore access.' : <>Your subscription is inactive. Your existing records remain available. <Link to="/subscription">View renewal instructions</Link> to add orders and payments.</>}</Notice>}
-    {!ordersOnly&&shop&&!shop.suspended&&<Suspense fallback={<Loading/>}><DailyOverview key={shop.id} revision={revision}/></Suspense>}
+    {!ordersOnly&&shop&&!shop.suspended&&!daily&&<Locked label="Daily summary & smart alerts"/>}
+    {!ordersOnly&&shop&&!shop.suspended&&daily&&<Suspense fallback={<Loading/>}><DailyOverview key={shop.id+shop.enabled_tools?.join(',')} revision={revision}/></Suspense>}
     {loading ? <Loading /> : shop?.suspended ? null : <>{!ordersOnly && summary && <><details className="daily-archive"><summary>Shop totals & delivery filters</summary><div className="metrics"><Metric label="Sales value" value={money(summary.sales_cents)} note="After discounts and credits" /><Metric label="Payments received" value={money(summary.received_cents)} note="Customer payments less refunds" /><Metric label="Still to collect" value={money(summary.outstanding_cents)} note="Outstanding customer balances" /><Metric label="Orders today" value={summary.today_orders} note="Based on Sri Lanka time" /></div><div className="due-reminders"><button onClick={() => { setDueFilter("today"); setStatusFilter(""); setSearch(""); setQuery(""); setPage(0); }}>Due today <strong>{summary.due_today}</strong></button><button onClick={() => { setDueFilter("overdue"); setStatusFilter(""); setSearch(""); setQuery(""); setPage(0); }}>Overdue <strong>{summary.overdue}</strong></button><span>Undelivered orders · Sri Lanka dates</span></div></details><div className="subscription-strip"><div><ShieldCheck size={20} /><strong>Your workspace</strong><Status value={shop ? access(shop) : 'Expired'} /></div><span>Paid through {date(shop?.paid_until ?? null)} <Link to="/subscription">View plan <ArrowUpRight size={15} /></Link></span></div></>}
     {shop&&<PosBoard shop={shop} filter={view} change={v=>{setView(v);setPage(0);setStatusFilter('');setDueFilter('');setSearch('');setQuery('')}}/>}<section className="panel"><div className="section-heading"><div><h2>{ordersOnly ? 'Your orders' : 'Recent orders'}</h2><p className="muted">{count} {count === 1 ? 'order' : 'orders'}{search ? ' matching your search' : ' in your workspace'}</p></div><label className="order-filter">Due date<select value={dueFilter} onChange={e => { setDueFilter(e.target.value); setPage(0); }}><option value="">All dates</option><option value="today">Due today</option><option value="overdue">Overdue</option></select></label><label className="order-filter">Fulfilment<select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(0); }}><option value="">All statuses</option><option value="new">New</option><option value="preparing">Preparing</option><option value="ready">Ready</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></label><form className="search" onSubmit={e => { e.preventDefault(); setSearch(query.trim()); setPage(0); }}><input aria-label="Search by customer name" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search customers…" /><button>Search</button></form></div>{orders.length === 0 ? <Empty title={search || statusFilter || dueFilter ? 'No matching orders' : 'Your first order starts here'}>{search || statusFilter || dueFilter ? 'Try another search or filter.' : 'Add an order and its advance payment. Your totals will update automatically.'}</Empty> : <div className="table-scroll"><table><thead><tr><th>Customer / order</th><th>Date / due</th><th>Order value</th><th>Outstanding</th><th>Fulfilment</th><th>Payment</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{orders.map(order => <tr key={order.id}><td><strong>{order.customer_name}</strong><PosSummary order={order} compact/><small>#{order.id.slice(0, 8).toUpperCase()}</small></td><td>{date(order.created_at)}<small>Due: {order.due_date ? date(order.due_date + "T00:00:00+05:30") : "Not scheduled"}</small></td><td>{money(order.total_cents)}</td><td>{money(outstanding(order))}</td><td><Status value={order.cancelled_at?"Cancelled":order.fulfilment_status ?? "new"} /></td><td><Status value={refundDue(order)>0?'Refund due':outstanding(order)===0 ? 'Settled' : order.paid_cents ? 'Partial' : 'Unpaid'} /></td><td><button className="text-button" onClick={() => setSelected(order)}>View order</button></td></tr>)}</tbody></table></div>}<Pagination page={page} count={count} setPage={setPage} /></section></>}
     {newOrder && <NewOrder features={featuresFor(shop)} close={()=>setNewOrder(false)} saved={id=>{saved();setBillId(id)}}/>}{billId&&<SavedBill id={billId} close={()=>setBillId('')} slips={slipsFor(featuresFor(shop))}/>}{selected && <OrderDetail order={selected} writable={Boolean(writable)} close={() => setSelected(null)} saved={saved} />}

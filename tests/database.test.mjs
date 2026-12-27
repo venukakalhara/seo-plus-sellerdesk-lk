@@ -988,3 +988,29 @@ test('Export fields are readable under owner RLS and isolated by shop',async()=>
  assert.equal((await as(sellerB,sql,[shopA])).rows.length,0,table);
  }
 });
+
+test('Owner tools default locked and only admins grant individual shop access',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612270018_owner_tools.sql',import.meta.url),'utf8'));
+ const owner=randomUUID();
+ await pg.query('insert into auth.users(id) values($1)',[owner]);
+ const sid=(await one("select public.provision_seller($1,$2,'Locked Shop','locked@example.test') id",[admin,owner])).id;
+ for(const id of [shopA,sid])assert.deepEqual((await one('select enabled_tools from public.shops where id=$1',[id])).enabled_tools,[]);
+ const change=(actor,tools)=>as(actor,'update public.shops set enabled_tools=$1 where id=$2 returning id',[tools,sid]);
+ assert.equal((await change(owner,['daily'])).rows.length,0);
+ const daily=async()=> (await as(owner,'select public.daily_overview() d')).rows[0].d;
+ const reports=["select public.profit_report(current_date,current_date)","select public.credit_book('supplier')","select public.reorder_report()"];
+ await assert.rejects(daily(),/locked/);
+ await assert.rejects(as(owner,'select public.record_line_cost(null,null,null)'),/locked/);
+ await assert.rejects(as(owner,'select private.reorder_report()'),/permission denied/);
+ assert.equal((await change(admin,['daily'])).rows.length,1);
+ const summary=await daily();
+ for(const key of ['profit','supplier_due','reorder','outstanding'])assert.equal(key in summary,false);
+ for(const q of reports)await assert.rejects(as(owner,q),/locked/);
+ await change(admin,['profit','daily','credit','reorder','backup']);
+ for(const q of reports)await as(owner,q);
+ assert.equal((await daily()).profit,0);
+ await assert.rejects(as(sellerA,reports[0]),/locked/);
+ await assert.rejects(change(admin,['oops']));
+ await change(admin,[]);
+ await assert.rejects(daily(),/locked/);
+});
