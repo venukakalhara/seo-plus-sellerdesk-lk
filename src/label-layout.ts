@@ -4,6 +4,8 @@ export const formats = {
   '40': { title: '40 × 30 mm sticker', width: 40, height: 30 },
   '58': { title: '58 mm continuous roll', width: 48, height: 30 },
   '80': { title: '80 mm continuous roll', width: 72, height: 30 },
+  '50x40': { title: '50 × 40 mm sticker', width: 50, height: 40 },
+  '60x40': { title: '60 × 40 mm sticker', width: 60, height: 40 },
   A4: { title: 'A4 · 24 labels (3 × 8)', width: 64, height: 33 },
 };
 export type Format = keyof typeof formats;
@@ -20,7 +22,29 @@ export function barcodePlan(code: string, width: number) {
     throw Error('This code is too long for the label. Choose wider paper or a shorter barcode.');
   return { bars, module, left: Math.floor((width - bars.length * module) / 2) };
 }
-export function labelCanvas(format: Format, code: string, shop: string, name: string, price: string) {
+export type LabelBatch = { code: string; expires: string; qty: number };
+export type BatchLimits = Record<string, { picks: LabelBatch[] | null }>;
+export function labelBatches(limits: BatchLimits, id: string) {
+  const choices: LabelBatch[] = [];
+  for (const lot of limits[id]?.picks || []) {
+    if (!lot.code.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(lot.expires) || lot.qty <= 0) continue;
+    const match = choices.find((x) => x.code === lot.code && x.expires === lot.expires);
+    if (match) match.qty += lot.qty;
+    else choices.push({ ...lot });
+  }
+  return choices;
+}
+export function availableCopies(limits: BatchLimits, id: string, batch: LabelBatch) {
+  return labelBatches(limits, id).find((x) => x.code === batch.code && x.expires === batch.expires)?.qty ?? 0;
+}
+export function labelCanvas(
+  format: Format,
+  code: string,
+  shop: string,
+  name: string,
+  price: string,
+  batch?: LabelBatch,
+) {
   const size = formats[format];
   const canvas = document.createElement('canvas');
   canvas.width = size.width * 8;
@@ -38,10 +62,10 @@ export function labelCanvas(format: Format, code: string, shop: string, name: st
       throw Error('Text is too long. Choose a wider label, one language or hide the shop name.');
     ctx.fillText(text, width / 2, y, width - 24);
   }
-  let top = 12;
+  let top = batch ? 8 : 12;
   if (shop) {
-    line(shop, top + 15, 18, true);
-    top += 25;
+    line(shop, top + (batch ? 13 : 15), batch ? 16 : 18, true);
+    top += batch ? 21 : 25;
   }
   const parts = name.split('\n');
   if (parts.length > 2) throw Error('Too many lines in product name. Edit the product before printing.');
@@ -62,8 +86,25 @@ export function labelCanvas(format: Format, code: string, shop: string, name: st
     }
   }
   for (const part of parts) {
-    line(part, top + 17, 20, true);
-    top += 28;
+    line(part, top + (batch ? 16 : 17), batch ? 19 : 20, true);
+    top += batch ? 25 : 28;
+  }
+  if (batch) {
+    if (/[\u0000-\u001f\u007f]/.test(batch.code))
+      throw Error('Check the batch number for invalid characters.');
+    const lot = 'LOT ' + batch.code,
+      exp = 'EXP ' + batch.expires;
+    ctx.font = 'bold 17px Arial,sans-serif';
+    const combined = lot + '    ' + exp;
+    const rows = ctx.measureText(combined).width <= width - 24 ? [combined] : [lot, exp];
+    const bottom = height - 9 - rows.length * 20 - (price ? 28 : 0) - 24;
+    if (bottom - top < 60) throw Error('Choose a taller sticker, one language or hide the shop name.');
+    for (let i = 0; i < bars.length; i++)
+      if (bars[i] === '1') ctx.fillRect(left + i * module, top, module, bottom - top);
+    line(code, bottom + 19, 18);
+    if (price) line(price, bottom + 46, 24, true);
+    rows.forEach((text, i) => line(text, height - 10 - (rows.length - 1 - i) * 21, 17, true));
+    return canvas;
   }
   const bottom = height - (price ? 70 : 40);
   for (let i = 0; i < bars.length; i++)

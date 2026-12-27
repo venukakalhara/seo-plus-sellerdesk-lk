@@ -1,9 +1,10 @@
 import { useLocation } from 'react-router-dom';
-import { useState, useEffect, type FormEvent } from 'react';
+import { lazy, Suspense, useState, useEffect, type FormEvent } from 'react';
 import { InventoryNav, useInventoryAccess } from './inventory-common';
-import { rpc, message } from './lib';
+import { db, rpc, message } from './lib';
 import { Loading, Modal, Notice, Pagination } from './ui';
 import './batches.css';
+const BarcodeLabels = lazy(() => import('./BarcodeLabels'));
 type Lot = {
   item: string;
   id: string | null;
@@ -116,7 +117,33 @@ function BatchForm({
 }
 export default function Batches() {
   const status = new URLSearchParams(useLocation().search).get('status') || 'All';
-  const { writable, error: shopError } = useInventoryAccess();
+  const { shop, writable, error: shopError } = useInventoryAccess();
+  const [labels, setLabels] = useState<{
+    item: { id: string; barcode: string; price_cents: number; name: string; track_stock: boolean };
+    batch: { code: string; expires: string; qty: number };
+  } | null>(null);
+  const [getting, setGetting] = useState(false);
+  async function printLot(l: Lot) {
+    if (!l.code || !l.expires || getting) return;
+    setGetting(true);
+    fail('');
+    try {
+      const { data, error } = await db!
+        .from('catalog_items')
+        .select('id,barcode,name,price_cents,track_stock')
+        .eq('id', l.item)
+        .eq('archived', false)
+        .single();
+      if (error) throw error;
+      if (!data.barcode || !data.track_stock)
+        throw Error('Check the saved barcode and stock tracking in Inventory.');
+      setLabels({ item: data, batch: { code: l.code, expires: l.expires, qty: l.qty } });
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      setGetting(false);
+    }
+  }
   const [report, set] = useState<Report | null>(null),
     [search, find] = useState(''),
     [filter, choose] = useState(filters.includes(status) ? status : 'All'),
@@ -224,6 +251,16 @@ export default function Batches() {
               </div>
               {writable && (
                 <div className="lot-actions">
+                  {l.expires &&
+                    l.code &&
+                    ['Current', 'Due soon'].includes(l.status) &&
+                    (l.barcode ? (
+                      <button disabled={getting} onClick={() => void printLot(l)}>
+                        Print labels
+                      </button>
+                    ) : (
+                      <small>Add barcode in Inventory</small>
+                    ))}
                   <button onClick={() => edit({ lot: l, remove: false })}>
                     {l.expires ? 'Correct label' : 'Assign batch'}
                   </button>
@@ -234,6 +271,16 @@ export default function Batches() {
           ))}
           <Pagination page={page} count={report.count} setPage={move} />
         </section>
+      )}
+      {labels && shop && (
+        <Suspense fallback={<Loading />}>
+          <BarcodeLabels
+            item={labels.item}
+            initialBatch={labels.batch}
+            shop={shop.name}
+            close={() => setLabels(null)}
+          />
+        </Suspense>
       )}
       {dialog && (
         <BatchForm

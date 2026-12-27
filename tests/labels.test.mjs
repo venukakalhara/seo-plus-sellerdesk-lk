@@ -31,3 +31,43 @@ test('Raster labels encode MSB first with correct ESC/POS width and height', () 
   const fake = { width: 8, height: 2, getContext: () => ({ getImageData: () => ({ data }) }) };
   assert.deepEqual([...rasterLabel(fake)], [29, 118, 48, 0, 1, 0, 2, 0, 129, 1]);
 });
+
+test('Label choices exclude other products and distinguish expiry dates for repeated lot codes',async()=>{
+ const {labelBatches,availableCopies}=await import('../src/label-layout.ts');
+ const lot={code:'001',expires:'2030-10-01',qty:2};
+ const limits={a:{picks:[lot,{...lot,qty:4},{...lot,expires:'2030-12-01'}]},b:{picks:null}};
+ assert.equal(labelBatches(limits,'a').length,2);
+ assert.equal(availableCopies(limits,'a',lot),6);
+ assert.equal(availableCopies(limits,'a',{...lot,expires:'2030-12-01'}),2);
+ assert.equal(availableCopies(limits,'a',{...lot,code:'002'}),0);
+ assert.equal(availableCopies(limits,'b',lot),0);
+ assert.equal(availableCopies({},'a',lot),0);
+ assert.equal(lot.qty,2);
+});
+
+test('Batch stickers retain the product barcode, price and complete lot and date across sizes', async () => {
+  const { labelCanvas } = await import('../src/label-layout.ts');
+  const text = [], bars = [];
+  const ctx = {
+    measureText: s => ({ width: s.length * 10 }),
+    fillText: (s,x,y) => text.push({s,y}),
+    fillRect(x,y,w,h) { if (this.fillStyle === 'black') bars.push({x,y,w,h}); },
+  };
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  try {
+    for (const f of Object.keys(formats)) {
+      text.length=0; bars.length=0;
+      const c = labelCanvas(f, '00003421', 'Shop', 'Tea\nතේ', 'LKR 100.00', {code:'AB-1234567890',expires:'2029-07-30',qty:1});
+      const printed = text.map(t=>t.s).join(' ');
+      for (const s of ['00003421','LKR 100.00','LOT AB-1234567890','EXP 2029-07-30']) assert.ok(printed.includes(s));
+      assert.ok(bars.length && bars.every(b=>b.h>=60 && b.x+b.w<c.width));
+      assert.ok(text.every(t=>t.y>0 && t.y<c.height));
+      assert.ok(text.find(t=>t.s==='00003421').y>bars[0].y+bars[0].h);
+    }
+    assert.throws(()=>labelCanvas('40','001','','Tea','',{code:'X'.repeat(64),expires:'2030-01-01',qty:1}),/too long/);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});

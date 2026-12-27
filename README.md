@@ -303,3 +303,9 @@ The latest goods receipt from an active supplier provides the supplier and estim
 Apply `202612270017_daily_overview.sql` after reorder suggestions. The seller Overview displays Sri Lanka calendar-day activity and compares net sales so far with the previous full day. Operating profit remains pending until costs are recorded. Net movement includes cash and bank payments, refunds, net supplier payments and expenses. It is separate from drawer cash. Outstanding balances and stock alerts cover the current shop across all dates.
 
 The visible dashboard checks for refreshed totals about every five minutes. Use Refresh for an immediate update. Alerts open the relevant report or filtered list. No emails or WhatsApp messages are sent.
+
+### Batch labels
+
+Use Inventory → Print labels to select a dated batch per product or choose Product only. Inventory → Batches & expiry → Print labels opens the chosen saleable batch directly. Products need a saved barcode. LOT and EXP are printed separately from the product Code 128, so checkout still scans the original product. Match labels to physical stock before applying them.
+
+Matching batch numbers with the same expiry are combined per product. Copies for dated labels are limited to currently available units and the 200-label job limit. Printing never deducts stock. For long names or batch numbers, use a larger sticker or hide the shop name. Use matching paper at 100% scale. Confirm one physical test print and scan before printing a large job.
