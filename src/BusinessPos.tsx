@@ -317,6 +317,8 @@ export function BusinessType({
 }
 export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => void; saved: () => void }) {
   const [type, setType] = useState(shop.pos_type || 'General');
+  const [staffEnabled, setStaffEnabled] = useState(!!shop.cashier_limit);
+  const [limit, setLimit] = useState(String(shop.cashier_limit || 1));
   const [tools, setTools] = useState(shop.enabled_tools ?? []);
   const [options, setOptions] = useState(featuresFor(shop));
   const [busy, setBusy] = useState(false),
@@ -335,7 +337,12 @@ export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => 
           setBusy(true);
           const result = await db!
             .from('shops')
-            .update({ pos_type, pos_features: options, enabled_tools: tools })
+            .update({
+              pos_type,
+              pos_features: options,
+              enabled_tools: tools,
+              cashier_limit: staffEnabled ? Number(limit) : 0,
+            })
             .eq('id', shop.id)
             .select('id')
             .single();
@@ -346,12 +353,20 @@ export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => 
       >
         <fieldset disabled={busy}>
           <h3>
-            Owner tools · {tools.length} of {extras.length} enabled
+            Owner tools · {tools.length + Number(staffEnabled)} of {extras.length + 1} enabled
           </h3>
           <p className="muted">
             Unchecked tools appear locked. Changing the business type keeps these choices.
           </p>
           <div className="pos-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={staffEnabled}
+                onChange={(e) => setStaffEnabled(e.target.checked)}
+              />
+              Employee management
+            </label>
             {extras.map(({ key, label }) => (
               <label key={key}>
                 <input
@@ -365,6 +380,29 @@ export function ConfigurePos({ shop, close, saved }: { shop: Shop; close: () => 
               </label>
             ))}
           </div>
+          {staffEnabled ? (
+            <label>
+              Maximum active cashiers
+              <input
+                type="number"
+                min="1"
+                step="1"
+                max="2147483647"
+                required
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+              />
+              <small>
+                Owner excluded. Invitations use a seat immediately. Disable excess cashiers before lowering
+                this limit.
+              </small>
+            </label>
+          ) : (
+            <p className="muted">
+              Locking Employees stops staff checkout and disables staff accounts. Owners can reactivate them
+              after unlocking.
+            </p>
+          )}
           <BusinessType value={type} onChange={preset} />
           <p className="muted">
             Changing type loads suggested tools. All shops keep sales, payments, invoices and inventory. You

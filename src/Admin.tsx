@@ -512,7 +512,8 @@ function ShopList({
                     {mode === 'pos' ? (
                       <>
                         <td className="adm-wrap">
-                          <b>{shop.enabled_tools?.length??0} / 5 owner tools enabled</b>
+                          <b>{(shop.enabled_tools?.length??0)+(shop.cashier_limit?1:0)} / 6 owner tools enabled</b>
+                          <small>{shop.cashier_limit?'Cashier limit · '+shop.cashier_limit:'Employees locked'}</small>
                           <small>{featuresFor(shop).length} POS options</small>
                           <small>
                             <ToolList shop={shop} />

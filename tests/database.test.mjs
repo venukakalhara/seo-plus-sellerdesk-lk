@@ -1014,3 +1014,38 @@ test('Owner tools default locked and only admins grant individual shop access',a
  await change(admin,[]);
  await assert.rejects(daily(),/locked/);
 });
+
+test('Cashier limits apply to new staff, reactivation, checkout sessions and admin changes',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612270019_cashier_limits.sql',import.meta.url),'utf8'));
+ const owner=randomUUID(),a=randomUUID(),b=randomUUID();
+ for(const id of [owner,a,b])await pg.query('insert into auth.users(id) values($1)',[id]);
+ const sid=(await one("select public.provision_seller($1,$2,'Seat Test','seat@example.test') id",[admin,owner])).id;
+ await renew(admin,sid,randomUUID(),1,(await one('select monthly_fee_cents fee from public.shops where id=$1',[sid])).fee);
+ const change=(actor,n)=>as(actor,'update public.shops set cashier_limit=$1 where id=$2 returning id',[n,sid]);
+ const available=async()=> (await one('select public.cashier_seat_available($1) ok',[owner])).ok;
+ const add=id=>one("select public.provision_cashier($1,$2,'Cashier','cash@example.test')",[owner,id]);
+ const allow=(id,on)=>as(owner,'select public.set_cashier($1,$2,false,false,false)',[id,on]);
+ const login=id=>as(id,'select public.cashier_context()');
+ assert.equal((await change(owner,2)).rows.length,0);
+ assert.equal(await available(),false);
+ await assert.rejects(add(a),/locked/);
+ await assert.rejects(change(admin,-1));
+ await change(admin,1);
+ assert.equal(await available(),true);
+ await add(a);await login(a);
+ await allow(a,true);
+ assert.equal(await available(),false);
+ await assert.rejects(add(b),/limit reached/);
+ await allow(a,false);await add(b);
+ await assert.rejects(allow(a,true),/limit reached/);
+ await change(admin,2);await allow(a,true);
+ await assert.rejects(change(admin,1),/excess/);
+ await change(admin,0);
+ await assert.rejects(login(a),/unavailable/);
+ await assert.rejects(login(b),/unavailable/);
+ await assert.rejects(allow(a,true),/locked/);
+ assert.equal((await as(owner,'select * from public.cashiers')).rows.length,0);
+ await change(admin,1);
+ assert.equal((await as(owner,'select * from public.cashiers')).rows.length,2);
+ await allow(b,true);await login(b);
+});

@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
 import { access, db, message, type Shop } from './lib';
 import { Notice, Loading } from './ui';
+export const employees = { key: 'employees', path: '/team', label: 'Employee management' };
 export const extras = [
   { key: 'daily', path: '', label: 'Daily summary & smart alerts' },
   { key: 'profit', path: '/reports', label: 'Profit reports' },
@@ -51,7 +52,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 }
 export function useEnabled(key: string) {
   const { shop, error } = useWorkspace();
-  return !!shop && !error && !shop.suspended && !!shop.enabled_tools?.includes(key);
+  return (
+    !!shop &&
+    !error &&
+    !shop.suspended &&
+    (key === 'employees' ? (shop.cashier_limit ?? 0) > 0 : !!shop.enabled_tools?.includes(key))
+  );
 }
 export function LockBadge({ tool }: { tool: string }) {
   const enabled = useEnabled(tool);
@@ -75,7 +81,9 @@ export function BusinessSetupGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { shop, needs, error, refresh } = useWorkspace();
   const decoded = pathname.replace(/%[a-f0-9]{2}/gi, (m) => String.fromCharCode(parseInt(m.slice(1), 16)));
-  const tool = extras.find((t) => t.path && t.path === decoded.toLowerCase().replace(/\/+$/, ''));
+  const tool = [employees, ...extras].find(
+    (t) => t.path && t.path === decoded.toLowerCase().replace(/\/+$/, ''),
+  );
   const enabled = useEnabled(tool?.key ?? '');
   if (['/business-settings', '/subscription'].includes(pathname)) return children;
   if (error)

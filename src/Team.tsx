@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { db, message, rpc, money } from './lib';
 import { Notice, Loading } from './ui';
+import { useWorkspace } from './Workspace';
 import { Checkout } from './Checkout';
 import { BillPrint } from './Printers';
 
@@ -20,14 +21,22 @@ export type Cashier = {
   pos_features: string[] | null;
 } & Pick<Member, 'name' | 'credit' | 'discounts' | 'custom_items'>;
 export function Team() {
+  const limit = useWorkspace().shop?.cashier_limit ?? 0;
+  const [ready, setReady] = useState(false);
   const [staff, list] = useState<Member[]>([]),
     [error, fail] = useState(''),
     [notice, tell] = useState(''),
     [busy, setBusy] = useState(false);
+  const used = staff.filter((m) => m.active).length;
+  const full = used >= limit;
   async function load() {
+    setReady(false);
     const { data, error } = await db!.from('cashiers').select('*').order('created_at', { ascending: false });
     if (error) fail(message(error));
-    else list(data);
+    else {
+      list(data);
+      setReady(true);
+    }
   }
   useEffect(() => {
     void load();
@@ -50,6 +59,7 @@ export function Team() {
         });
         tell('Permissions saved for ' + member.name + '.');
       } else {
+        if (!ready || full) throw Error('No cashier seats available.');
         const email = String(f.get('email')).trim();
         const { data, error } = await db!.functions.invoke('invite-seller', {
           body: { name: String(f.get('name')).trim(), email, cashier: true },
@@ -70,6 +80,7 @@ export function Team() {
       await load();
     } catch (e) {
       fail(message(e));
+      await load();
     } finally {
       setBusy(false);
     }
@@ -88,7 +99,20 @@ export function Team() {
       </div>
       <form onSubmit={(e) => void save(e)} className="panel settings">
         <h2>Invite a cashier</h2>
-        <fieldset disabled={busy}>
+        {ready && (
+          <p>
+            <strong>
+              {used} / {limit} cashier seats used
+            </strong>{' '}
+            · Invitations count immediately. Your owner account is excluded.
+          </p>
+        )}
+        {ready && full && (
+          <Notice>
+            All seats are in use. Disable a cashier below or contact SEO PLUS for a higher limit.
+          </Notice>
+        )}
+        <fieldset disabled={busy || !ready || full}>
           <div className="form-grid">
             <label>
               Name on receipts
@@ -130,7 +154,12 @@ export function Team() {
                 ] as const
               ).map(([key, label]) => (
                 <label className="checkbox" key={key}>
-                  <input type="checkbox" name={key} defaultChecked={m[key]} />
+                  <input
+                    type="checkbox"
+                    name={key}
+                    disabled={key === 'active' && !m.active && full}
+                    defaultChecked={m[key]}
+                  />
                   {label}
                 </label>
               ))}

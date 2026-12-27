@@ -47,6 +47,10 @@ test('Invitation handler separates cashier and shop provisioning without sending
         };
       },
       rpc: async (name, args) => {
+        if (name === 'cashier_seat_available') {
+          assert.equal(args.p_owner, 'caller');
+          return { data: active };
+        }
         called = name;
         if (cashier) {
           assert.equal(args.p_owner, 'caller');

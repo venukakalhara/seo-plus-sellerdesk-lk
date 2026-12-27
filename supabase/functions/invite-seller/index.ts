@@ -42,14 +42,12 @@ Deno.serve(async (request) => {
     if (staff) {
       if (name.trim().length > 60)
         return reply(400, { error: 'Cashier names must be 60 characters or less.' });
-      const { data: shop } = await service
-        .from('shops')
-        .select('id')
-        .eq('owner_id', user.id)
-        .eq('suspended', false)
-        .gt('paid_until', new Date().toISOString())
-        .single();
-      if (!shop) return reply(403, { error: 'An active shop owner is required.' });
+      const { data: available, error: seatError } = await service.rpc('cashier_seat_available', {
+        p_owner: user.id,
+      });
+      if (seatError) return reply(503, { error: 'Unable to verify cashier access. Try again.' });
+      if (available !== true)
+        return reply(403, { error: 'Employees locked, shop inactive or cashier limit reached.' });
     }
     // Existing shop protects completed invitations from a double click/retry.
     const { data: existing } = await service
