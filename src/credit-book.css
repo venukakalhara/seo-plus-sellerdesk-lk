@@ -1,0 +1,100 @@
+.cb,
+.cb section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cb-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.cb-tools input {
+  flex: 1 1 230px;
+}
+.cb-tools select {
+  width: auto;
+}
+.cb-tools [aria-pressed='true'] {
+  background: #195e49;
+  color: white;
+}
+.cb-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 14px 0 20px;
+}
+.cb-totals div {
+  background: white;
+  border: 1px solid #dae6df;
+  padding: 18px;
+  border-radius: 12px;
+}
+.cb-totals div:first-child {
+  background: #e7f3e9;
+}
+.cb-totals strong {
+  display: block;
+  font-size: clamp(18px, 2vw, 28px);
+  margin-top: 6px;
+}
+.cb .cb-account {
+  display: grid;
+  width: 100%;
+  height: auto;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  text-align: left;
+  gap: 12px;
+  border: 0;
+  border-top: 1px solid #dae6df;
+  border-radius: 0;
+  padding: 16px 4px;
+  white-space: normal;
+}
+.cb-account span {
+  min-width: 0;
+}
+.cb-account:hover {
+  background: #f3faf6;
+}
+.cb small {
+  display: block;
+  color: #526862;
+}
+.cb-scroll {
+  overflow-x: auto;
+}
+.cb table :is(th, td) {
+  text-align: right;
+  white-space: nowrap;
+}
+.cb table :is(th, td):first-child {
+  text-align: left;
+}
+.cb section {
+  margin-bottom: 18px;
+}
+.cb-form {
+  display: grid;
+  gap: 16px;
+}
+@media (max-width: 650px) {
+  .cb .cb-account {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cb-account span:nth-child(even) {
+    text-align: right;
+  }
+  .cb-totals {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .cb-totals div {
+    padding: 12px;
+  }
+  .cb section {
+    padding: 12px;
+  }
+}

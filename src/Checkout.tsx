@@ -2,6 +2,7 @@ import { joinNames } from './product-names';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Printer, Trash2, ShoppingBasket, Minus } from 'lucide-react';
+import { RecordPicker } from './seller-tools';
 import { useInventoryAccess, cleanSearch } from './inventory-common';
 import { cents, money, db, rpc, message } from './lib';
 import { Loading, Notice, Pagination } from './ui';
@@ -199,6 +200,7 @@ function Sale({
   close: () => void;
   mark: (dirty: boolean) => void;
 }) {
+  const [buyer, setBuyer] = useState<{ id: string; name: string; phone: string } | null>(null);
   const [items, setItems] = useState<Product[]>([]),
     [cart, setCart] = useState<Line[]>([]);
   const [page, setPage] = useState(0),
@@ -370,7 +372,7 @@ function Sale({
       if (staff && !staff.credit && due) throw Error('Full payment required.');
       const id = await rpc<string>(staff ? 'cashier_sale' : 'create_pos_order', {
         p_request_id: requestId,
-        p_customer_id: null,
+        p_customer_id: buyer?.id ?? null,
         p_customer_name: name || 'Walk-in',
         p_customer_phone: String(form.get('phone') || '').trim(),
         p_note: String(form.get('note') || '').trim(),
@@ -592,6 +594,17 @@ function Sale({
           className="pos-fields"
         >
           <summary>Customer, cashier, notes &amp; due date</summary>
+          {!staff &&
+            (buyer ? (
+              <button type="button" onClick={() => setBuyer(null)}>
+                Unlink customer
+              </button>
+            ) : (
+              <>
+                <RecordPicker kind="customers" onSelect={setBuyer} />
+                <small>Choose a saved customer to group their bills in Credit book.</small>
+              </>
+            ))}
           <label>
             Cashier name on bill
             <input
@@ -604,11 +617,25 @@ function Sale({
           </label>
           <label>
             Customer name
-            <input name="buyer" maxLength={160} placeholder="Walk-in" />
+            <input
+              key={buyer?.id}
+              readOnly={!!buyer}
+              defaultValue={buyer?.name ?? ''}
+              name="buyer"
+              maxLength={160}
+              placeholder="Walk-in"
+            />
           </label>
           <label>
             Phone
-            <input name="phone" type="tel" maxLength={40} />
+            <input
+              key={buyer?.id}
+              readOnly={!!buyer}
+              defaultValue={buyer?.phone ?? ''}
+              name="phone"
+              type="tel"
+              maxLength={40}
+            />
           </label>
           <label>
             Due date
