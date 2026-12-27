@@ -291,3 +291,9 @@ Apply `202612270015_batches.sql` after loyalty. Enter the batch and expiry toget
 Quick bill suggests the nearest valid expiry first. Check physical labels when picking goods. Availability is checked again at sale time. Inventory counts include expired and held units. Write off discarded units against their batch. Ordinary stock decreases can only consume unassigned units. Supplier returns use matching purchase batches first and then unassigned units.
 
 Cancelled sales restore their allocations. A restockable return from a mixed allocation is held until the owner checks the label and assigns the batch. Damaged returns do not increase stock. Alerts are in the batch page only.
+
+### Reorder suggestions
+
+After batches, apply `202612270016_reorder.sql`. Open **Inventory → Reorder** as the owner. Cover defaults to 14 days. Demand is the past 30 Sri Lanka calendar days of sales less returns on those sales, excluding cancelled orders. Target units are the higher of the projected demand rounded up and the low-stock threshold plus one. Subtract available stock and unreceived units on open purchases, with zero as the minimum.
+
+The latest goods receipt from an active supplier provides the supplier and estimated cost. With no matching receipt, choose a supplier and check the average cost or enter the missing cost. Estimates exclude unknown costs. Review the selected page of products and edit the proposal before creating a purchase. No supplier messages or automatic purchases are sent. Refresh before reviewing if other staff have changed stock.
