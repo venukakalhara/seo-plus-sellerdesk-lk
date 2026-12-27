@@ -16,7 +16,8 @@
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.0.0"
+    "react-router-dom": "^7.0.0",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

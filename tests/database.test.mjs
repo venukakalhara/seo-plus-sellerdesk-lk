@@ -978,3 +978,13 @@ test('Owner daily overview reconciles local-day profit, cash flows and live stoc
  const past=await read();assert.equal(past.previous,500000);assert.equal(past.profit,-1200);
  await pg.query('update public.shops set suspended=true where id=$1',[sid]);await assert.rejects(read());
 });
+
+test('Export fields are readable under owner RLS and isolated by shop',async()=>{
+ const {sections}=await import('../src/business-export.ts');
+ for(const {columns,table} of sections){
+ const sql='select '+columns.join(',')+' from public.'+table+' where shop_id=$1 order by id limit 500';
+ const own=await as(sellerA,sql,[shopA]);
+ if(table==='orders')assert.ok(own.rows.length);
+ assert.equal((await as(sellerB,sql,[shopA])).rows.length,0,table);
+ }
+});
