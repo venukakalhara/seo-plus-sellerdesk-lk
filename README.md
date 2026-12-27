@@ -267,3 +267,13 @@ The frontend embeds Supabase configuration during the Vite build. `.env.local` i
 Production builds now reject missing/placeholder configuration, invalid URLs and privileged keys. Configuration values are never printed by this validation. The hosted sign-in message is customer-facing; development retains local setup guidance.
 
 Reference: [Vercel environment-variable management and redeployment](https://vercel.com/docs/environment-variables/managing-environment-variables).
+
+### Owner returns and exchanges
+
+Apply `202612270013_exchanges.sql` after the credit book migration. In **Orders & payments → View order → Returns, refunds & exchanges**, select a delivered bill with a tracked product. Use whole units and choose whether the returned goods can go back into stock.
+
+- **Inventory only** records physical goods separately. Use this when a credit was already recorded.
+- **Return & settle** applies the credit to the unpaid bill first and records any newly owed refund. Earlier refund liabilities stay separate.
+- **Exchange product** creates a delivered replacement bill. Transferred credit links the two bills and is excluded from monetary receipts and refunds in the business report. Record only the difference as cash or bank transfer. Cash requires an open shift.
+
+One operation handles one returned product and at most one tracked replacement product. The maximum credit uses the average selling price for repeated lines of the same product and includes the proportional bill discount. Check prior manual credits before submitting. The app records settlements and does not move money.
