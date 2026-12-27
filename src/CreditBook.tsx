@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { money, cents, message, rpc, date } from './lib';
 import { useInventoryAccess } from './inventory-common';
@@ -131,10 +132,12 @@ function Settlement({
 }
 export default function CreditBook() {
   const access = useInventoryAccess();
-  const [supplier, switchKind] = useState(false),
+  const params = new URLSearchParams(useLocation().search),
+    initial = params.get('filter');
+  const [supplier, switchKind] = useState(params.get('kind') === 'supplier'),
     [key, select] = useState<string | null>(null),
     [search, find] = useState(''),
-    [filter, filterBy] = useState('open'),
+    [filter, filterBy] = useState<string>(initial === 'due' || initial === 'refund' ? initial : 'open'),
     [page, setPage] = useState(0),
     [rev, reload] = useState(0);
   const [book, show] = useState<Book | null>(null),

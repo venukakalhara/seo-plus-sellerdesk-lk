@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { downloadReport } from './inventory-csv.mjs';
 import { useEffect, useState, type FormEvent } from 'react';
 import { money, cents, date, rpc, message, today } from './lib';
@@ -287,7 +288,8 @@ type Report = ProfitData & {
   daily: { day: string; orders: number; sales_cents: number; discount_cents: number }[];
 };
 export default function Reports() {
-  const [from, setFrom] = useState(today().slice(0, 7) + '-01'),
+  const daily = new URLSearchParams(useLocation().search).get('period') === 'today';
+  const [from, setFrom] = useState(daily ? today() : today().slice(0, 7) + '-01'),
     [to, setTo] = useState(today()),
     [range, setRange] = useState({ from, to }),
     [report, setReport] = useState<Report | null>(null),

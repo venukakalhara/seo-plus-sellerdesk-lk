@@ -935,3 +935,46 @@ test('Owner reorder projections use saleable stock, open POs, actual receipts an
  assert.equal((await report(30,'unknown')).count,1);
  assert.equal((await one('select count(*)::int n from public.purchase_orders where shop_id=$1',[sid])).n,1);
 });
+test('Owner daily overview reconciles local-day profit, cash flows and live stock alerts',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612270017_daily_overview.sql',import.meta.url),'utf8'));
+ const owner=randomUUID(),item=randomUUID(),supplier=randomUUID();
+ await pg.query('insert into auth.users(id) values($1)',[owner]);
+ const sid=(await one("select public.provision_seller($1,$2,'Overview Shop','overview@example.test') id",[admin,owner])).id;
+ await renew(admin,sid,randomUUID(),1,(await one('select monthly_fee_cents fee from public.shops where id=$1',[sid])).fee);
+ await as(owner,"select public.save_supplier($1,0,'Supplier','','','',false)",[supplier]);
+ await as(owner,"select public.save_catalog_item_v2($1,0,'Tea','product',10000,false,true,2)",[item]);
+
+
+ const read=async(user=owner)=>(await as(user,'select public.daily_overview() r')).rows[0].r;
+ await assert.rejects(read(admin));
+ const staff=randomUUID();
+ await pg.query('insert into auth.users(id) values($1)',[staff]);
+ await one("select public.provision_cashier($1,$2,'Summary cashier','summary-cashier@example.test')",[owner,staff]);
+ await assert.rejects(read(staff));
+ const start=await read();
+ assert.equal(start.profit,0);assert.equal(start.out,1);assert.equal(start.reorder,1);
+ assert.equal(start.day,(await one("select (now() at time zone 'Asia/Colombo')::date::text d")).d);
+ const po=(await as(owner,"select public.create_purchase($1,'PO-A',$2::jsonb,$3) id",[supplier,JSON.stringify([{item_id:item,quantity:10,unit_cost_cents:2000}]),randomUUID()])).rows[0].id;
+ const line=(await one('select id from public.purchase_lines where purchase_order_id=$1',[po])).id;
+
+ const receive=(quantity,batch,expiry,req=randomUUID())=>as(owner,"select public.receive_purchase($1,$2::jsonb,'receipt',$3)",[po,JSON.stringify([{line_id:line,quantity,batch,expiry}]),req]);
+ const sale=async quantity=>(await as(owner,"select public.create_pos_order($1,null,'Buyer','','',$2::jsonb,0,'bank_transfer',null,0,'{}') id",[randomUUID(),JSON.stringify([{catalog_item_id:item,description:'Tea',quantity,unit_price_cents:10000}])])).rows[0].id;
+
+
+ await receive(1,'Old','2001-01-01');await receive(9,'Fresh',start.day);
+ const id=await sale(2);
+ await as(owner,"select public.record_payment($1,$2,7000,'bank_transfer','paid')",[id,randomUUID()]);
+ await as(owner,"select public.record_expense(1200,'bank_transfer','Rent','Space',$1)",[randomUUID()]);
+ const r=await read();
+ assert.equal(r.sales,20000);assert.equal(r.expenses,1200);assert.equal(r.profit,14800);
+ assert.equal(r.payments,7000);assert.equal(r.outstanding,13000);assert.equal(r.orders,1);
+ assert.equal(r.supplier_due,20000);assert.equal(r.expired,1);assert.equal(r.expiring,7);assert.equal(r.out,0);
+ await as(owner,"select public.adjust_order_finance($1,'cancel',0,'bank_transfer','cancel',$2)",[id,randomUUID()]);
+ const c=await read();assert.equal(c.sales,0);assert.equal(c.profit,-1200);assert.equal(c.refund_due,7000);
+ assert.equal(c.orders,0);assert.equal(c.expiring,9);
+ const custom=(await as(owner,"select public.create_pos_order($1,null,'Guest','','',$2::jsonb,0,'cash',null,0,'{}') id",[randomUUID(),JSON.stringify(lines)])).rows[0].id;
+ const pending=await read();assert.equal(pending.profit,null);assert.ok(pending.missing>0);
+ await pg.query("update public.orders set created_at=((now() at time zone 'Asia/Colombo')::date::timestamp at time zone 'Asia/Colombo')-interval '1 second' where id=$1",[custom]);
+ const past=await read();assert.equal(past.previous,500000);assert.equal(past.profit,-1200);
+ await pg.query('update public.shops set suspended=true where id=$1',[sid]);await assert.rejects(read());
+});

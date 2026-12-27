@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { useState, useEffect, type FormEvent } from 'react';
 import { InventoryNav, useInventoryAccess } from './inventory-common';
 import { rpc, message } from './lib';
@@ -114,10 +115,11 @@ function BatchForm({
   );
 }
 export default function Batches() {
+  const status = new URLSearchParams(useLocation().search).get('status') || 'All';
   const { writable, error: shopError } = useInventoryAccess();
   const [report, set] = useState<Report | null>(null),
     [search, find] = useState(''),
-    [filter, choose] = useState('All'),
+    [filter, choose] = useState(filters.includes(status) ? status : 'All'),
     [page, move] = useState(0),
     [rev, reload] = useState(0);
   const [error, fail] = useState(''),

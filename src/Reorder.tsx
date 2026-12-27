@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { InventoryNav, useInventoryAccess } from './inventory-common';
 import { NewPurchase, type PurchaseDraft } from './inventory-operations';
 import { rpc, message, money, date } from './lib';
@@ -29,7 +29,9 @@ type Report = { count: number; units: number; estimate: number; missing: number;
 export default function Reorder() {
   const { writable, error: shopError } = useInventoryAccess();
   const [days, cover] = useState(14),
-    [filter, choose] = useState('need'),
+    [filter, choose] = useState(
+      new URLSearchParams(useLocation().search).get('filter') === 'out' ? 'out' : 'need',
+    ),
     [search, find] = useState(''),
     [page, move] = useState(0),
     [revision, refresh] = useState(0);

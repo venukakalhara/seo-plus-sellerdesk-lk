@@ -297,3 +297,9 @@ Cancelled sales restore their allocations. A restockable return from a mixed all
 After batches, apply `202612270016_reorder.sql`. Open **Inventory → Reorder** as the owner. Cover defaults to 14 days. Demand is the past 30 Sri Lanka calendar days of sales less returns on those sales, excluding cancelled orders. Target units are the higher of the projected demand rounded up and the low-stock threshold plus one. Subtract available stock and unreceived units on open purchases, with zero as the minimum.
 
 The latest goods receipt from an active supplier provides the supplier and estimated cost. With no matching receipt, choose a supplier and check the average cost or enter the missing cost. Estimates exclude unknown costs. Review the selected page of products and edit the proposal before creating a purchase. No supplier messages or automatic purchases are sent. Refresh before reviewing if other staff have changed stock.
+
+### Daily overview
+
+Apply `202612270017_daily_overview.sql` after reorder suggestions. The seller Overview displays Sri Lanka calendar-day activity and compares net sales so far with the previous full day. Operating profit remains pending until costs are recorded. Net movement includes cash and bank payments, refunds, net supplier payments and expenses. It is separate from drawer cash. Outstanding balances and stock alerts cover the current shop across all dates.
+
+The visible dashboard checks for refreshed totals about every five minutes. Use Refresh for an immediate update. Alerts open the relevant report or filtered list. No emails or WhatsApp messages are sent.
