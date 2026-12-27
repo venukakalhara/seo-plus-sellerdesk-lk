@@ -283,3 +283,11 @@ One operation handles one returned product and at most one tracked replacement p
 Apply `202612270014_loyalty.sql` after exchanges. A shop owner can enable or pause rewards at **Loyalty**. The default is off. Select a saved customer in Quick bill to redeem whole points at LKR 1 each. Apply the normal discount separately. A positive bill total is required.
 
 New linked bills capture the rate in effect when created. Each bill earns whole points on the lower of net payments and net bill value, rounded down per bill. Later payments and credits recalculate earnings. Full credits and cancellations restore redeemed points. A negative balance after returns must be earned back before the next redemption. Unlinked walk-in bills and cashier sales do not participate. No points expire automatically.
+
+### Batches and expiry
+
+Apply `202612270015_batches.sql` after loyalty. Enter the batch and expiry together when receiving purchases. Receive separate batches in separate partial deliveries. Use **Inventory → Batches & expiry** to assign existing units without changing the physical count. Unassigned stock remains saleable. Dates use Asia/Colombo and include the expiry day. The next 30 days are highlighted.
+
+Quick bill suggests the nearest valid expiry first. Check physical labels when picking goods. Availability is checked again at sale time. Inventory counts include expired and held units. Write off discarded units against their batch. Ordinary stock decreases can only consume unassigned units. Supplier returns use matching purchase batches first and then unassigned units.
+
+Cancelled sales restore their allocations. A restockable return from a mixed allocation is held until the owner checks the label and assigns the batch. Damaged returns do not increase stock. Alerts are in the batch page only.

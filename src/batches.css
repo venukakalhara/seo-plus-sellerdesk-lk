@@ -1,0 +1,53 @@
+.lot-form {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lot-filters,
+.lot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lot-filters [aria-pressed='true'] {
+  background: #185e49;
+  color: #fff;
+}
+.lot-filters strong {
+  margin-left: 6px;
+}
+.lot-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.7fr 1.4fr;
+  gap: 12px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid #dee6df;
+  overflow-wrap: anywhere;
+}
+.lot-row small {
+  display: block;
+  color: #526862;
+}
+.lot-row .lot-alert {
+  color: #a33316;
+  font-weight: 700;
+}
+.lot-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 840px) {
+  .lot-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lot-actions {
+    justify-content: start;
+  }
+  .lot-actions button {
+    padding: 8px;
+  }
+}

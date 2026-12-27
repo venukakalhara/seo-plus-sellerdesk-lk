@@ -12,7 +12,9 @@ import { printTicket, loadTicket, slipsFor } from './receipt';
 import { preferences } from './print-device';
 import './checkout.css';
 
+type PickLot = { code: string; expires: string; qty: number };
 type Product = {
+  picks?: PickLot[];
   id: string;
   name: string;
   barcode: string;
@@ -22,6 +24,30 @@ type Product = {
   track_stock: boolean;
   stock_on_hand: number;
 };
+async function saleable(rows: Product[]) {
+  const ids = rows.filter((r) => r.track_stock).map((r) => r.id);
+  if (!ids.length) return rows;
+  const limits = await rpc<Record<string, { blocked: number | null; picks: PickLot[] | null }>>(
+    'batch_limits',
+    { p_items: ids },
+  );
+  return rows.map((r) => ({
+    ...r,
+    stock_on_hand: r.stock_on_hand - (limits[r.id]?.blocked || 0),
+    picks: limits[r.id]?.picks || [],
+  }));
+}
+function pickList(row: Product, qty: number) {
+  const list: string[] = [];
+  for (const lot of row.picks || []) {
+    if (!qty) break;
+    const take = Math.min(qty, lot.qty);
+    list.push(lot.code + ' · ' + lot.expires + ' × ' + take);
+    qty -= take;
+  }
+  if (list.length && qty) list.push('Unassigned × ' + qty);
+  return list.join(' / ');
+}
 type Line = Product & { qty: number; manual?: boolean };
 const columns = 'id,name,barcode,sku,category,price_cents,track_stock,stock_on_hand';
 const amount = (v: string) => {
@@ -236,11 +262,22 @@ function Sale({
     let alive = true;
     const timer = setTimeout(async () => {
       const term = cleanSearch(search);
+      async function updateProducts(rows: Product[]) {
+        try {
+          const available = await saleable(rows);
+          if (alive) setItems(available);
+        } catch (err) {
+          if (alive) {
+            setItems([]);
+            setCatalogError(message(err));
+          }
+        }
+      }
       if (staff) {
         const r = await db!.rpc('cashier_catalog', { p_term: term, p_page: page, p_scan: false });
         if (!alive) return;
         const products: Product[] = r.data || [];
-        setItems(products.slice(0, 20));
+        void updateProducts(products.slice(0, 20));
         setCount(page * 20 + products.length);
         setCatalogError(r.error?.message || '');
         return;
@@ -257,7 +294,7 @@ function Sale({
         );
       const r = await query.range(page * 20, page * 20 + 19);
       if (!alive) return;
-      setItems(r.data || []);
+      void updateProducts(r.data || []);
       setCount(r.count || 0);
       setCatalogError(r.error?.message || '');
     }, 160);
@@ -333,7 +370,7 @@ function Sale({
             .maybeSingle();
       if (r.error) throw r.error;
       if (!r.data) throw new Error('Barcode not found. Choose a search result or add a custom item.');
-      add(r.data);
+      add((await saleable([r.data]))[0]);
       setSearch('');
       setPage(0);
     } catch (e) {
@@ -541,6 +578,7 @@ function Sale({
             <button key={p.id} disabled={p.track_stock && p.stock_on_hand < 1} onClick={() => add(p)}>
               <small>
                 {p.category || p.sku || 'Item'} {p.track_stock ? ' · ' + p.stock_on_hand + ' left' : ''}
+                {p.picks?.[0] && <span style={{ display: 'block' }}>Exp {p.picks[0].expires}</span>}
               </small>
               <strong>{p.name}</strong>
               <span>
@@ -571,7 +609,14 @@ function Sale({
         {cart.map((row) => (
           <div key={row.id} className="cart-item">
             <div className="cart-line">
-              <strong>{row.name}</strong>
+              <div>
+                <strong>{row.name}</strong>
+                {!!row.picks?.length && (
+                  <small style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                    Pick {pickList(row, row.qty)}
+                  </small>
+                )}
+              </div>
               <strong>{money(row.qty * row.price_cents)}</strong>
             </div>
             <div className="cart-line">
