@@ -277,3 +277,9 @@ Apply `202612270013_exchanges.sql` after the credit book migration. In **Orders 
 - **Exchange product** creates a delivered replacement bill. Transferred credit links the two bills and is excluded from monetary receipts and refunds in the business report. Record only the difference as cash or bank transfer. Cash requires an open shift.
 
 One operation handles one returned product and at most one tracked replacement product. The maximum credit uses the average selling price for repeated lines of the same product and includes the proportional bill discount. Check prior manual credits before submitting. The app records settlements and does not move money.
+
+### Loyalty
+
+Apply `202612270014_loyalty.sql` after exchanges. A shop owner can enable or pause rewards at **Loyalty**. The default is off. Select a saved customer in Quick bill to redeem whole points at LKR 1 each. Apply the normal discount separately. A positive bill total is required.
+
+New linked bills capture the rate in effect when created. Each bill earns whole points on the lower of net payments and net bill value, rounded down per bill. Later payments and credits recalculate earnings. Full credits and cancellations restore redeemed points. A negative balance after returns must be earned back before the next redemption. Unlinked walk-in bills and cashier sales do not participate. No points expire automatically.

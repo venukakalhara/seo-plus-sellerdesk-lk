@@ -267,7 +267,30 @@ function Sale({
     };
   }, [page, search, visible, done, rev]);
   const subtotal = cart.reduce((v, row) => v + row.qty * row.price_cents, 0);
-  const total = subtotal - amount(discount);
+  const [reward, setReward] = useState<{ balance: number; rate: number; enabled: boolean } | null>(null);
+  const [redeem, setPointsInput] = useState(''),
+    [rewardError, warn] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setReward(null);
+    warn('');
+    if (buyer && !staff && !done)
+      rpc<{ balance: number; rate: number; enabled: boolean }>('reward_summary', { p_customer: buyer.id })
+        .then((r) => {
+          if (alive) setReward(r);
+        })
+        .catch((e) => {
+          if (alive) warn(message(e));
+        });
+    return () => {
+      alive = false;
+    };
+  }, [buyer, staff, done, rev]);
+  const points = Number(redeem);
+  const limit = reward?.enabled
+    ? Math.max(0, Math.min(reward.balance, Math.floor((subtotal - amount(discount) - 1) / 100)))
+    : 0;
+  const total = subtotal - amount(discount) - points * 100;
   const received = tender ? amount(tender) : total;
   const due = Math.max(0, total - received),
     change = Math.max(0, received - total);
@@ -356,6 +379,8 @@ function Sale({
       )
         throw new Error('Check the discount and received amount.');
       const name = String(form.get('buyer') || '').trim();
+      if (!Number.isSafeInteger(points) || points < 0 || points > limit)
+        throw Error('Check the points balance and bill total.');
       if (due && !name) {
         const field = checkout.current?.querySelector<HTMLInputElement>('[name=buyer]');
         const section = field?.closest('details');
@@ -370,7 +395,8 @@ function Sale({
         details.cashChange = money(change);
       }
       if (staff && !staff.credit && due) throw Error('Full payment required.');
-      const id = await rpc<string>(staff ? 'cashier_sale' : 'create_pos_order', {
+      const id = await rpc<string>(staff ? 'cashier_sale' : points ? 'reward_sale' : 'create_pos_order', {
+        ...(points ? { p_points: points } : {}),
         p_request_id: requestId,
         p_customer_id: buyer?.id ?? null,
         p_customer_name: name || 'Walk-in',
@@ -596,7 +622,14 @@ function Sale({
           <summary>Customer, cashier, notes &amp; due date</summary>
           {!staff &&
             (buyer ? (
-              <button type="button" onClick={() => setBuyer(null)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setBuyer(null);
+                  setPointsInput('');
+                  setTender('');
+                }}
+              >
                 Unlink customer
               </button>
             ) : (
@@ -673,6 +706,38 @@ function Sale({
             </select>
           </label>
         </div>
+        {buyer && rewardError && <Notice>{rewardError}</Notice>}
+        {buyer && (reward?.enabled || redeem) && (
+          <div className="panel padded">
+            <strong>
+              {buyer.name} · {reward?.balance ?? '…'} points
+            </strong>
+            <label>
+              Use points · LKR 1 each
+              <input
+                type="number"
+                min="0"
+                max={limit}
+                step="1"
+                value={redeem}
+                placeholder={'Up to ' + limit}
+                onChange={(e) => {
+                  setPointsInput(e.target.value);
+                  setTender('');
+                }}
+              />
+            </label>
+            {points > 0 && <small>Reward discount · {money(points * 100)}</small>}
+            {reward?.enabled && (
+              <small>
+                {' '}
+                · Earn {Math.floor(Math.max(0, Math.min(total, received)) / (reward.rate * 100))} points on
+                this payment
+              </small>
+            )}
+            {points > limit && <Notice>Reduce points to {limit} or less.</Notice>}
+          </div>
+        )}
         <div className="order-total">
           <span>Total</span>
           <strong>{money(Math.max(0, total))}</strong>

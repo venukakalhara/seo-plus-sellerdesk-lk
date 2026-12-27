@@ -81,6 +81,7 @@ export function saleBill(data: DocumentData, d: Record<string, string>, language
   const balance = o.total_cents - credits - o.paid_cents;
   pair(t('Subtotal', 'එකතුව'), price(o.total_cents + discount));
   if (discount) pair(t('Discount', 'වට්ටම'), '-' + price(discount));
+  if (d.rewardPoints) pair(t('Points used', 'භාවිත කළ ලකුණු'),d.rewardPoints);
   pair(t('Grand total', 'මුළු මුදල'), 'Rs. ' + price(o.total_cents), true, 'grand');
   if (credits) pair(t('Credits', 'බැර කළ මුදල'), price(credits));
   pair(

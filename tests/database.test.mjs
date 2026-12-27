@@ -805,3 +805,42 @@ test('Owner returns and exchanges settle only the difference and roll back faile
  assert.equal((await as(owner,"select public.credit_book('customer')->>'refund' n")).rows[0].n,'0');
  assert.equal((await one("select count(*)::int n from public.cash_movements where shop_id=$1",[sid])).n,0);
 });
+test('Rewards are opt-in, scoped, rate-locked, retry safe and follow payments and reversals',async()=>{
+ await pg.exec(await readFile(new URL('../supabase/migrations/202612270014_loyalty.sql',import.meta.url),'utf8'));
+ const owner=randomUUID(),customer=randomUUID();
+ await pg.query('insert into auth.users(id) values($1)',[owner]);
+ const sid=(await one("select public.provision_seller($1,$2,'Loyalty Shop','loyalty@example.test') id",[admin,owner])).id;
+ await renew(admin,sid,randomUUID(),1,(await one('select monthly_fee_cents fee from public.shops where id=$1',[sid])).fee);
+ await as(owner,"select public.save_customer($1,0,'Buyer','0770000000','',false)",[customer]);
+ const read=async(user=owner)=>(await as(user,'select public.reward_summary($1) r',[customer])).rows[0].r;
+ const settings=(on,rate)=>as(owner,'select public.configure_rewards($1,$2)',[on,rate]);
+ const sale=async(paid,pts=0,id=randomUUID())=>(await as(owner,pts?
+ "select public.reward_sale($1,$2,'Buyer','','',$3::jsonb,$4,'bank_transfer',null,0,'{}',$5) id":
+ "select public.create_pos_order($1,$2,'Buyer','','',$3::jsonb,$4,'bank_transfer',null,0,'{}') id",
+ [id,customer,JSON.stringify(lines),paid,...(pts?[pts]:[])])).rows[0].id;
+ await sale(500000);assert.equal((await read()).enabled,false);
+ await settings(true,100);assert.equal((await read()).count,0);
+ await assert.rejects(settings(true,0));
+ await assert.rejects(read(sellerB));await assert.rejects(read(admin));
+ const bill=await sale(20500);assert.equal((await read()).balance,2);
+ await settings(true,200);
+ await as(owner,"select public.record_payment($1,$2,29500,'bank_transfer','part')",[bill,randomUUID()]);
+ assert.equal((await read()).balance,5);
+ await assert.rejects(sale(0,6),/Not enough/);
+ const rid=randomUUID(),second=await sale(0,5,rid);
+ assert.equal(await sale(0,5,rid),second);
+ assert.equal((await read()).balance,0);
+ assert.equal(Number((await one('select total_cents n from public.orders where id=$1',[second])).n),499500);
+ await assert.rejects(sale(0,1),/Not enough/);
+ await as(owner,"select public.adjust_order_finance($1,'cancel',0,'bank_transfer','cancel',$2)",[second,randomUUID()]);
+ assert.equal((await read()).balance,5);
+ await sale(40000);assert.equal((await read()).balance,7);
+ await as(owner,"select public.adjust_order_finance($1,'credit',480000,'bank_transfer','return',$2)",[bill,randomUUID()]);
+ assert.equal((await read()).balance,4);
+ await as(owner,"select public.adjust_order_finance($1,'refund',30000,'bank_transfer','refund',$2)",[bill,randomUUID()]);
+ assert.equal((await read()).balance,4);
+ await settings(false,100);
+ await assert.rejects(sale(0,1),/disabled/);
+ await sale(500000);assert.equal((await read()).balance,4);
+ await assert.rejects(as(owner,'select * from private.reward_bills'));
+});
